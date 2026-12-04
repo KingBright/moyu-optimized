@@ -1,5 +1,5 @@
 'use strict';
-const {PALETTES,KOI_SIZE,SEASONS,POND_MAP,weatherFromCode,seasonFromMonth,clamp,createFish,PondSimulation,sanitizeSave,randomSeed,koiAge}=PondCore;
+const {PALETTES,FISH_SPECIES,TURTLE_SPECIES,TURTLE_SIZE,sanitizeTurtles,fishPalette,fishSize,fishMotion,KOI_SIZE,SEASONS,POND_MAP,weatherFromCode,seasonFromMonth,clamp,createFish,PondSimulation,sanitizeSave,randomSeed,koiAge}=PondCore;
 const $=s=>document.querySelector(s);
 // Object.hasOwn is Chrome 93; the pond still runs on WebViews older than that, so ownership is asked
 // the long way round.
@@ -9,6 +9,7 @@ const TEMPER_LABEL={greedy:'贪',timid:'怯',loner:'独',tame:'亲'};
 const TEMPER_NAME={greedy:'贪吃 · 总第一个冲到食',timid:'胆小 · 一点动静就躲开',loner:'独行 · 喜欢自己待着',tame:'亲人 · 爱凑在鱼群里'};
 const AGE_NAME={young:'幼鱼 · 刚来不久，还在熟悉水草',adult:'成鱼 · 正是自在的时候',old:'老鱼 · 陪你很久了，游得比从前慢一点'};
 const ICONS={
+  turtle:'M7 7c-2 3-2 7 0 10 3 2 7 2 10 0 2-3 2-7 0-10-3-2-7-2-10 0Z M9 6V3l3-2 3 2v3 M7 8 3 6 M6 14l-4 2 M17 8l4-2 M18 14l4 2 M12 19v3 M8 11l4-3 4 3-1 5H9l-1-5Z',
   fish:'M3 12c4-7 11-8 16-3l3-4v14l-3-4C14 20 7 19 3 12Z M8 11h.01 M13 6l-2-3 M13 18l-2 3',
   feed:'M5 13c0 5 3 8 7 8s7-3 7-8H5Z M3 13h18 M9 3v2 M15 5v2 M12 8v1',
   trophy:'M8 3h8v7a4 4 0 0 1-8 0V3Z M8 5H4v3a4 4 0 0 0 4 4 M16 5h4v3a4 4 0 0 1-4 4 M12 14v6 M8 21h8',
@@ -32,10 +33,11 @@ const icon=n=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]||
 function icons(root=document){root.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon));}
 icons();
 let saved=null;try{saved=sanitizeSave(JSON.parse(localStorage.getItem('bichi-pond-v1')??localStorage.getItem('xitan-pond-v1')??localStorage.getItem('bitan-pond-v1')));}catch{}
-const defaults={season:'spring',weather:'sunny',speed:1,turtles:true,crabs:true,butterflies:true,names:false,chat:false,quality:'high',displayMode:'auto',screenMode:'single',screenModeSet:false,autoWeather:false,location:null,night:false,feedMode:true,...PondAudio.NATURE_DEFAULTS,rainAmount:.5,snowAmount:.5,soundOn:false,cardCollapsed:false};
+const defaults={season:'spring',weather:'sunny',speed:1,turtles:true,turtleCollection:sanitizeTurtles(),crabs:true,butterflies:true,names:false,chat:false,quality:'high',displayMode:'auto',screenMode:'single',screenModeSet:false,autoWeather:false,location:null,night:false,feedMode:true,...PondAudio.NATURE_DEFAULTS,rainAmount:.5,snowAmount:.5,soundOn:false,cardCollapsed:false};
 const settings={...defaults};
 // Copy valid values from a stored settings object (this page's save, or one written by another window).
 function readSettings(src){for(const key of ['turtles','crabs','butterflies','names','chat','autoWeather','night','feedMode','sfx','water','weatherSound','soundOn'])if(typeof src[key]==='boolean')settings[key]=src[key];
+  settings.turtleCollection=sanitizeTurtles(src.turtleCollection);
   if(typeof src.cardCollapsed==='boolean')settings.cardCollapsed=src.cardCollapsed;
   if(PondAudio.MUSIC.includes(src.music))settings.music=src.music;if(PondAudio.WATERS.includes(src.waterType))settings.waterType=src.waterType;for(const key of ['volume','waterVol','weatherVol','musicVol','rainAmount','snowAmount'])if(Number.isFinite(src[key]))settings[key]=clamp(src[key],0,1);
   if(['sunny','cloudy','rain','snow'].includes(src.weather))settings.weather=src.weather;
@@ -97,9 +99,9 @@ const sound=new PondAudio.PondAudio();sound.configure(settings);
 let canvas=$('#world');const labels=$('#labels');let labelCtx=null;
 const simulation=new PondSimulation(fish,innerWidth,innerHeight,Math.random);
 let width=innerWidth,height=innerHeight,dpr=1,feedMode=settings.feedMode,zen=false,paused=!!window.__pondDesiredPaused,activePanel='',last=0,time=0,lastFrame=0,hostFps=60;
-let previewFish=null,previewCanvas=null,previewSprite=null,previewKey='',weatherData=null,toastTimer=0,persistTimer=0,weatherRequest=0,citySearchController=null,compareWith=null;
+let previewFish=null,previewTurtle=null,previewCanvas=null,previewSprite=null,previewKey='',weatherData=null,toastTimer=0,persistTimer=0,weatherRequest=0,citySearchController=null,compareWith=null;
 let renderer=null,scene=null,bedImage=null,force2D=false,pondFrameReady=false;
-const sprites=PondArt.miscSprites(panelMode),spriteCache=new Map(),PREVIEW_K=4.6;
+const sprites=PondArt.miscSprites(panelMode),spriteCache=new Map(),turtlePreviewSprites=new Map(),PREVIEW_K=4.6;
 let backgroundSeason=null,pendingSeason=null,seasonRequest=0,lotusArtworkReady=false;
 const backgroundCache=new Map();
 const backgroundMasks=new Map();
@@ -175,7 +177,7 @@ function applyExternalSave(raw){let data;try{data=JSON.parse(raw);}catch{return;
     simulation.fish.splice(0,simulation.fish.length,...next);simulation.fish.forEach((f,i)=>{if(f.spriteCell!==i)f.spriteReady=false;});uploadSprites();
     if(settings.quality!==quality)resize();applyWeather();if(settings.autoWeather&&!auto)fetchWeather();syncSound();
   }else for(const src of s.fish){const f=byId.get(src.id);if(f)f.eaten=Math.max(f.eaten,src.eaten);}
-  editSig=editSignature();updateMeta();if(panelMode&&activePanel==='fish'&&$('#fish-grid'))renderCollection();}
+  editSig=editSignature();updateMeta();if(panelMode&&activePanel==='fish'&&$('#fish-grid'))renderCollection();if(newer&&activePanel==='turtles')renderTurtles();}
 window.__pondSync=applyExternalSave;
 addEventListener('storage',e=>{if(e.key==='bichi-pond-v1'&&e.newValue)applyExternalSave(e.newValue);});
 function scheduleSave(){clearTimeout(persistTimer);persistTimer=setTimeout(persist,500);}
@@ -341,7 +343,9 @@ function drawLabels(){
   labels.dataset.on='1';labelCtx.setTransform(dpr,0,0,dpr,0,0);labelCtx.clearRect(0,0,width,height);
   if(settings.names){
     labelCtx.font='11px "PingFang SC","Microsoft YaHei",sans-serif';labelCtx.textAlign='center';labelCtx.textBaseline='alphabetic';labelCtx.lineJoin='round';labelCtx.lineWidth=3;labelCtx.strokeStyle='rgba(34,52,45,.55)';labelCtx.fillStyle='#fbf9ec';
-    for(const f of simulation.fish){const x=f.x*width,y=f.y*height-16*f.size*simulation.scale;labelCtx.strokeText(f.name,x,y);labelCtx.fillText(f.name,x,y);}
+    for(const f of simulation.fish){const x=f.x*width,y=f.y*height-16*fishSize(f)*simulation.scale;labelCtx.strokeText(f.name,x,y);labelCtx.fillText(f.name,x,y);}
+    labelCtx.font='10px "PingFang SC","Microsoft YaHei",sans-serif';
+    for(const t of scene?.turtles||[]){const x=t.x*width,y=t.y*height-30*simulation.scale*t.size;labelCtx.strokeText(t.name||'王八',x,y);labelCtx.fillText(t.name||'王八',x,y);}
   }
   if(chats)drawChats(chats);
 }
@@ -363,11 +367,13 @@ function drawChats(chats){
   }
 }
 function drawPreview(dt){
-  if(!previewCanvas||!previewFish||!dialog.open)return;
+  if(!previewCanvas||!dialog.open)return;
+  if(previewTurtle){const c=previewCanvas.getContext('2d');c.clearRect(0,0,previewCanvas.width,previewCanvas.height);previewTurtle.stroke+=dt*3;PondScene.drawTurtle2D(c,previewTurtle,turtleParts(previewTurtle.variant),previewCanvas.width*.5,previewCanvas.height*.5,4);return;}
+  if(!previewFish)return;
   const c=previewCanvas.getContext('2d'),key=spriteKey(previewFish);c.clearRect(0,0,previewCanvas.width,previewCanvas.height);
   if(key!==previewKey){previewSprite=PondArt.fishSprite(previewFish,5,previewSprite);previewKey=key;}
-  if(!previewFish.painting)previewFish.phase+=dt*4.2;
-  PondScene.drawKoi2D(c,previewFish,previewSprite,sprites,previewCanvas.width*.53,previewCanvas.height*.5,0,previewFish.size*PREVIEW_K,previewFish.painting?0:.5);
+  if(!previewFish.painting)previewFish.phase+=dt*Math.PI*2*fishMotion(previewFish).previewHz;
+  PondScene.drawKoi2D(c,previewFish,previewSprite,sprites,previewCanvas.width*.53,previewCanvas.height*.5,0,fishSize(previewFish)*PREVIEW_K,previewFish.painting?0:.5);
 }
 // One animation loop for the page. It is started separately from start(), which waits on the season's
 // artwork and weather: a panel can be open before that finishes, and its preview still needs to move.
@@ -384,7 +390,7 @@ function frameDue(now,interval){
 function ensureFrame(){if(frameStarted||appDisposed)return;frameStarted=true;last=0;nextFrameAt=0;frame(performance.now());}
 function frame(now){
   frameHandle=0;if(appDisposed){frameStarted=false;return;}
-  if(panelMode&&(!previewCanvas||!previewFish||!dialog.open||document.hidden||paused)){frameStarted=false;last=0;return;}
+  if(panelMode&&(!previewCanvas||(!previewFish&&!previewTurtle)||!dialog.open||document.hidden||paused)){frameStarted=false;last=0;return;}
   if(!panelMode&&(paused||(document.hidden&&pondFrameReady))){frameStarted=false;last=0;return;}
   frameHandle=requestAnimationFrame(frame);
   const frameInterval=1000/(panelMode?30:targetFps());
@@ -501,12 +507,12 @@ async function start(){
   if(desktopHost)persist();
 }
 start();
-function updateMeta(){if(daily.date!==dayKey())daily={date:dayKey(),count:0};$('#fish-count').textContent=`${simulation.fish.length} 尾锦鲤`;$('#fed-count').textContent=`今日投喂 ${daily.count} 次`;const pillFish=$('#pill-fish-text');if(pillFish)pillFish.textContent=`${simulation.fish.length} 尾`;}
+function updateMeta(){if(daily.date!==dayKey())daily={date:dayKey(),count:0};$('#fish-count').textContent=`${simulation.fish.length} 尾鱼儿`;$('#fed-count').textContent=`今日投喂 ${daily.count} 次`;const pillFish=$('#pill-fish-text');if(pillFish)pillFish.textContent=`${simulation.fish.length} 尾`;}
 // The koi whose body is under the finger, if any: a tap on her is a fright, not a pellet of food.
 function fishAt(x,y){
   let best=null,bd=Infinity;
   for(const f of simulation.fish){
-    const s=(f.size||.8)*simulation.scale,d=Math.hypot(f.x*width-x,f.y*height-y);
+    const s=fishSize(f)*simulation.scale,d=Math.hypot(f.x*width-x,f.y*height-y);
     if(d<40*s&&d<bd){bd=d;best=f;}
   }
   return best;
@@ -649,17 +655,85 @@ function rainLabel(){return settings.rainAmount<.34?'小雨':settings.rainAmount
 function snowLabel(){return settings.snowAmount<.34?'小雪':settings.snowAmount<.67?'中雪':'大雪';}
 function clockTick(){const date=new Date();$('#clock').textContent=date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});$('#clock').dateTime=date.toISOString();$('#calendar').textContent=date.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});updateMeta();const pillTime=$('#pill-time');if(pillTime)pillTime.textContent=$('#clock').textContent;syncAutoNight();syncMoonHint();}clockTick();const clockTimer=setInterval(clockTick,1000);applyWeather();
 const dialog=$('#panel');
+// Some wallpaper hosts forward mouse events without the browser's native scrolling actions.
+// Scroll explicitly, and keep click-only controls available when the host does not forward a wheel.
+function bindPanelScrolling(root){
+  let press=null,suppressClick=false;
+  const scrollTarget=(target,delta=0)=>{
+    for(let node=target;node&&root.contains(node);node=node.parentElement){
+      if(node!==root&&!node.matches('.fish-grid'))continue;
+      const max=node.scrollHeight-node.clientHeight;
+      if(max>1&&(!delta||(delta<0?node.scrollTop>0:node.scrollTop<max-1)))return node;
+    }
+    return null;
+  };
+  const scroll=(node,delta)=>{
+    node.scrollTop=clamp(node.scrollTop+delta,0,Math.max(0,node.scrollHeight-node.clientHeight));
+    syncCollectionScroll();
+  };
+  root.addEventListener('wheel',e=>{
+    if(e.defaultPrevented||e.ctrlKey||e.shiftKey||!e.deltaY)return;
+    const node=scrollTarget(e.target,e.deltaY);if(!node)return;
+    const unit=e.deltaMode===1?16:e.deltaMode===2?node.clientHeight:1;
+    e.preventDefault();scroll(node,e.deltaY*unit);
+  },{passive:false});
+  const down=(e,source)=>{
+    if(press||e.defaultPrevented||e.button!==0||(source==='pointer'&&e.pointerType!=='mouse'))return;
+    suppressClick=false;
+    if(e.target.closest('button,input,select,textarea,a,[contenteditable]'))return;
+    const node=scrollTarget(e.target);if(!node)return;
+    // Leave the native scrollbar available in ordinary browser and desktop app windows.
+    const box=node.getBoundingClientRect();
+    if(e.clientX>=box.left+node.clientLeft+node.clientWidth)return;
+    press={node,source,id:e.pointerId,x:e.clientX,y:e.clientY,lastY:e.clientY,dragged:false};
+  };
+  const move=(e,source)=>{
+    if(!press||press.source!==source||(source==='pointer'&&e.pointerId!==press.id))return;
+    if(!root.contains(press.node)){finish();return;}
+    if(!press.dragged&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<6)return;
+    press.dragged=true;suppressClick=true;root.classList.add('scroll-dragging');
+    e.preventDefault();scroll(press.node,press.lastY-e.clientY);press.lastY=e.clientY;
+  };
+  const finish=()=>{press=null;root.classList.remove('scroll-dragging');};
+  for(const source of ['pointer','mouse']){
+    root.addEventListener(source+'down',e=>down(e,source));
+    document.addEventListener(source+'move',e=>move(e,source),{passive:false});
+    document.addEventListener(source+'up',e=>{if(press?.source===source)finish();});
+  }
+  document.addEventListener('pointercancel',finish);
+  document.addEventListener('mouseleave',finish);
+  addEventListener('blur',finish);
+  root.addEventListener('close',()=>{finish();suppressClick=false;});
+  root.addEventListener('click',e=>{
+    if(!suppressClick||(e.isTrusted&&e.detail===0))return;
+    suppressClick=false;e.preventDefault();e.stopImmediatePropagation();
+  },true);
+  root.addEventListener('click',e=>{
+    const button=e.target.closest('[data-fish-scroll]'),grid=$('#fish-grid');
+    if(button&&grid)scroll(grid,Number(button.dataset.fishScroll)*Math.max(80,grid.clientHeight*.8));
+  });
+  root.addEventListener('scroll',syncCollectionScroll,true);
+  addEventListener('resize',syncCollectionScroll,{passive:true});
+}
+function syncCollectionScroll(){
+  const grid=$('#fish-grid');if(!grid)return;
+  const max=Math.max(0,grid.scrollHeight-grid.clientHeight);
+  const up=$('#fish-scroll-up'),down=$('#fish-scroll-down');
+  if(up)up.disabled=grid.scrollTop<=1;
+  if(down)down.disabled=grid.scrollTop>=max-1;
+}
+bindPanelScrolling(dialog);
 // The Windows host opens the interactive window straight into a panel the wallpaper's card asked for.
 const requestedPanel=new URLSearchParams(location.search).get('panel');
 // Wait for the first frame: the panel renders with the pond's sprites and canvases, which start() prepares.
-if(['fish','weather','settings'].includes(requestedPanel))requestAnimationFrame(()=>openPanel(requestedPanel));
+if(['fish','turtles','weather','settings'].includes(requestedPanel))requestAnimationFrame(()=>openPanel(requestedPanel));
 document.querySelectorAll('[data-panel]').forEach(b=>b.addEventListener('click',()=>openPanel(b.dataset.panel)));
 $('.close-panel').addEventListener('click',()=>{if(panelMode){try{window.chrome?.webview?.postMessage('panel-close');}catch{}return;}dialog.close();});
 dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();}});
-dialog.addEventListener('close',()=>{document.body.classList.remove('panel-scrim');activePanel='';previewCanvas=null;previewFish=null;previewSprite=null;previewKey='';compareWith=null;citySearchController?.abort();$('#panel-toast')?.classList.remove('visible');armCardIdle();});
-function openPanel(type){activePanel=type;previewCanvas=null;previewFish=null;const names={fish:['我的锦鲤','MEET YOUR LITTLE FRIENDS'],weather:['池塘天气','EVERY WEATHER HAS ITS POETRY'],settings:['池塘设置','MAKE YOURSELF AT HOME']};$('#panel-title').textContent=names[type][0];$('#panel-eyebrow').textContent=names[type][1];
+dialog.addEventListener('close',()=>{document.body.classList.remove('panel-scrim');activePanel='';previewCanvas=null;previewFish=null;previewTurtle=null;previewSprite=null;previewKey='';compareWith=null;citySearchController?.abort();$('#panel-toast')?.classList.remove('visible');armCardIdle();});
+function openPanel(type){activePanel=type;previewCanvas=null;previewFish=null;previewTurtle=null;const names={fish:['我的锦鲤','MEET YOUR LITTLE FRIENDS'],turtles:['我的乌龟','SLOW DAYS, HAPPY FRIENDS'],weather:['池塘天气','EVERY WEATHER HAS ITS POETRY'],settings:['池塘设置','MAKE YOURSELF AT HOME']};$('#panel-title').textContent=names[type][0];$('#panel-eyebrow').textContent=names[type][1];
   // Draw the panel before showing it: an engine whose embedded browser cannot do modal dialogs still gets content.
-  ({fish:renderFish,weather:renderWeather,settings:renderSettings})[type]();
+  ({fish:renderFish,turtles:renderTurtles,weather:renderWeather,settings:renderSettings})[type]();
   if(!dialog.open){
     if(panelMode||typeof dialog.showModal!=='function')dialog.show();
     else try{dialog.showModal();}
@@ -669,15 +743,87 @@ function openPanel(type){activePanel=type;previewCanvas=null;previewFish=null;co
       document.body.classList.add('panel-scrim');dialog.show();
     }
   }
-  if(type==='fish')ensureFrame();}
-function thumbnail(f,width=120,height=60){const c=document.createElement('canvas');c.width=width*2;c.height=height*2;c.style.width=`${width}px`;c.style.height=`${height}px`;const context=c.getContext('2d');context.scale(2,2);const s=Math.min(f.size*.95,width*.86/96);PondScene.drawKoi2D(context,{...f,phase:1},fishCanvas(f),sprites,width*.5+12*s,height*.5-1.4*s,-.12,s,.35);return c;}
-function renderFish(){const content=$('#panel-content');content.innerHTML=`<p class="description">为你的池塘添一尾锦鲤。选一种花色，取一个好名字。</p><div class="fish-preview"><canvas id="preview" width="880" height="290" aria-label="锦鲤外观预览"></canvas><span class="preview-label">一鱼一色 · 各有欢喜</span><span class="preview-temper" id="preview-temper"></span></div><div class="form-row"><label>锦鲤花色</label><div class="palette">${PALETTES.map((p,i)=>`<button type="button" class="swatch ${i===0?'selected':''}" style="background:${p.spot}" data-palette="${i}" aria-label="${p.name}" aria-pressed="${i===0}"></button>`).join('')}</div><span id="palette-name" class="small-note">红白</span></div><div class="form-row"><label for="fish-size">锦鲤大小</label><input id="fish-size" type="range" min="${KOI_SIZE.min}" max="${KOI_SIZE.max}" step="0.05" value="${KOI_SIZE.initial}"/><button id="new-pattern" class="edit-fish">换个花纹 ↻</button></div><p class="small-note">默认展示为最大尺寸，可向左调小。</p><div class="form-row paint-tools"><label for="paint-toggle">手绘花纹</label><input id="paint-toggle" type="checkbox" aria-label="手绘花纹"/><span class="small-note">开启后在鱼身涂画</span><input id="paint-color" type="color" value="#bc5036" aria-label="画笔颜色"/><button id="clear-paint" type="button" class="edit-fish">清除</button></div><form id="add-fish-form"><div class="form-row"><label for="fish-name">给它起名</label><input id="fish-name" type="text" maxlength="12" placeholder="例如：小满、如意、听雨" autocomplete="off"/></div><div class="form-actions"><span class="small-note">它会记住你投下的每一粒鱼食</span><button class="primary" type="submit">放入池塘 ＋</button></div></form><div class="collection-head"><h3>我的小伙伴 <span id="collection-count" class="small-note"></span></h3><button class="edit-fish" id="restore-all" title="锦鲤回到刚来时的体型">全部还原体型</button></div><p class="temper-legend"><span><b>贪</b>贪吃 · 总第一个冲到食</span><span><b>怯</b>胆小 · 一点动静就躲开</span><span><b>独</b>独行 · 喜欢自己待着</span><span><b>亲</b>亲人 · 爱凑在鱼群里</span></p><div class="fish-grid" id="fish-grid"></div><div class="collection-foot"><span class="small-note" id="week-eaten"></span><button class="edit-fish" id="open-memorial">曾经的伙伴</button></div>`;
+  if(type==='fish'||type==='turtles')ensureFrame();}
+function thumbnail(f,width=120,height=60){const c=document.createElement('canvas');c.width=width*2;c.height=height*2;c.style.width=`${width}px`;c.style.height=`${height}px`;const context=c.getContext('2d');context.scale(2,2);const s=Math.min(fishSize(f)*.95,width*.86/96);PondScene.drawKoi2D(context,{...f,phase:1},fishCanvas(f),sprites,width*.5+12*s,height*.5-1.4*s,-.12,s,.35);return c;}
+function turtleParts(variant){
+  if(sprites[`turtle${variant}_shell`])return sprites;
+  if(!turtlePreviewSprites.has(variant)){
+    const parts=PondArt.turtleSprites(variant),flat={};
+    for(const key in parts)flat[`turtle${variant}_${key}`]=parts[key];
+    turtlePreviewSprites.set(variant,flat);
+  }
+  return turtlePreviewSprites.get(variant);
+}
+function turtleThumbnail(t,width=160,height=92){
+  const c=document.createElement('canvas');c.width=width*2;c.height=height*2;
+  c.style.width=`${width}px`;c.style.height=`${height}px`;
+  c.setAttribute('aria-label',`${TURTLE_SPECIES[t.variant].name}外观`);
+  PondScene.drawTurtle2D(c.getContext('2d'),{...t,angle:-.16,stroke:1},turtleParts(t.variant),width,height,2.4);
+  return c;
+}
+function saveTurtles(collection=settings.turtleCollection){
+  settings.turtleCollection=sanitizeTurtles(collection);
+  scene?.syncTurtles?.(settings.turtleCollection);
+  persist();
+}
+function renderTurtles(){
+  previewFish=null;previewSprite=null;previewKey='';
+  previewTurtle={variant:0,size:TURTLE_SIZE.initial,angle:-.16,stroke:0};
+  const content=$('#panel-content');
+  content.innerHTML=`<p class="description">为池塘添一位慢悠悠的伙伴。选一种乌龟，取个名字，再看它自在划水。</p><div class="fish-preview turtle-preview"><canvas id="turtle-preview" width="880" height="290" aria-label="红耳龟外观预览"></canvas><span class="preview-label" id="turtle-preview-label">红耳龟</span></div><div class="turtle-options" role="group" aria-label="乌龟种类">${TURTLE_SPECIES.map((t,i)=>`<button type="button" class="turtle-option ${i===0?'selected':''}" data-turtle-variant="${i}" aria-pressed="${i===0}"><span class="turtle-option-art"></span><span>${t.name}</span></button>`).join('')}</div><p class="small-note" id="turtle-species-note">${TURTLE_SPECIES[0].note}</p><div class="form-row"><label for="turtle-size">乌龟大小</label><input id="turtle-size" type="range" min="${TURTLE_SIZE.min}" max="${TURTLE_SIZE.max}" step="0.05" value="${TURTLE_SIZE.initial}"/></div><form id="add-turtle-form"><div class="form-row"><label for="turtle-name">给它起名</label><input id="turtle-name" type="text" maxlength="12" placeholder="例如：小荷、慢慢、团子" autocomplete="off"/></div><div class="form-actions"><span class="small-note">池塘最多住 ${TURTLE_SIZE.limit} 只小乌龟</span><button type="submit" class="primary" id="add-turtle">放入池塘 ＋</button></div></form><div class="collection-head"><h3>我的慢朋友 <span id="turtle-collection-count" class="small-note"></span></h3><label class="turtle-visible"><input id="show-turtles" type="checkbox" ${settings.turtles?'checked':''}/>在池中显示</label></div><div id="turtle-grid" class="turtle-grid"></div>`;
+  previewCanvas=$('#turtle-preview');
+  content.querySelectorAll('[data-turtle-variant]').forEach(button=>{
+    const variant=Number(button.dataset.turtleVariant);
+    button.querySelector('.turtle-option-art').append(turtleThumbnail({variant,size:.8},138,78));
+    button.addEventListener('click',()=>{
+      previewTurtle.variant=variant;
+      content.querySelectorAll('[data-turtle-variant]').forEach(b=>{b.classList.toggle('selected',b===button);b.setAttribute('aria-pressed',String(b===button));});
+      $('#turtle-species-note').textContent=TURTLE_SPECIES[variant].note;
+      $('#turtle-preview-label').textContent=TURTLE_SPECIES[variant].name;
+      previewCanvas.setAttribute('aria-label',`${TURTLE_SPECIES[variant].name}外观预览`);
+    });
+  });
+  $('#turtle-size').addEventListener('input',e=>previewTurtle.size=clamp(Number(e.target.value),TURTLE_SIZE.min,TURTLE_SIZE.max));
+  $('#show-turtles').addEventListener('change',e=>{settings.turtles=e.target.checked;persist();});
+  $('#add-turtle-form').addEventListener('submit',e=>{
+    e.preventDefault();if(settings.turtleCollection.length>=TURTLE_SIZE.limit)return;
+    const variant=previewTurtle.variant,name=$('#turtle-name').value.trim().slice(0,12)||TURTLE_SPECIES[variant].name;
+    settings.turtles=true;$('#show-turtles').checked=true;
+    saveTurtles([...settings.turtleCollection,{id:`turtle-${Date.now()}-${Math.random().toString(36).slice(2,8)}`,variant,name,size:previewTurtle.size}]);
+    $('#turtle-name').value='';renderTurtleCollection();toast(`${name} 已游入池塘`);
+  });
+  renderTurtleCollection();ensureFrame();
+}
+function renderTurtleCollection(){
+  const grid=$('#turtle-grid');if(!grid)return;
+  grid.replaceChildren();
+  $('#turtle-collection-count').textContent=`/ ${settings.turtleCollection.length} 只`;
+  $('#add-turtle').disabled=settings.turtleCollection.length>=TURTLE_SIZE.limit;
+  if(!settings.turtleCollection.length){const empty=document.createElement('p');empty.className='small-note';empty.textContent='池塘里还没有乌龟，选一只喜欢的带回来吧。';grid.append(empty);return;}
+  for(const t of settings.turtleCollection){
+    const tile=document.createElement('article');tile.className='turtle-tile';
+    const image=document.createElement('div');image.className='turtle-thumb';image.append(turtleThumbnail(t));
+    const fields=document.createElement('div');fields.className='turtle-fields';
+    const name=document.createElement('input');name.type='text';name.value=t.name;name.maxLength=12;name.setAttribute('aria-label',`第 ${settings.turtleCollection.indexOf(t)+1} 只乌龟的名字`);
+    const species=document.createElement('select');species.setAttribute('aria-label',`${t.name}的种类`);
+    TURTLE_SPECIES.forEach((kind,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=kind.name;option.selected=i===t.variant;species.append(option);});
+    const size=document.createElement('input');size.type='range';size.min=String(TURTLE_SIZE.min);size.max=String(TURTLE_SIZE.max);size.step='.05';size.value=String(t.size);size.setAttribute('aria-label',`${t.name}的大小`);
+    const commit=changes=>saveTurtles(settings.turtleCollection.map(item=>item.id===t.id?{...item,...changes}:item));
+    name.addEventListener('change',()=>{commit({name:name.value.trim().slice(0,12)||TURTLE_SPECIES[Number(species.value)].name});renderTurtleCollection();});
+    species.addEventListener('change',()=>{commit({variant:Number(species.value)});renderTurtleCollection();});
+    size.addEventListener('input',()=>{commit({size:Number(size.value)});image.replaceChildren(turtleThumbnail({...t,variant:Number(species.value),size:Number(size.value)}));});
+    const remove=document.createElement('button');remove.type='button';remove.className='edit-fish release-fish';remove.textContent='移出池塘';remove.setAttribute('aria-label',`移出${t.name}`);
+    remove.addEventListener('click',()=>{saveTurtles(settings.turtleCollection.filter(item=>item.id!==t.id));renderTurtleCollection();toast(`${t.name} 已移出池塘`);});
+    fields.append(name,species,size,remove);tile.append(image,fields);grid.append(tile);
+  }
+}
+function renderFish(){previewTurtle=null;const content=$('#panel-content');content.innerHTML=`<p class="description">为池塘添一位新伙伴。挑选鱼种，看看它独有的体形与鳍尾。</p><div class="fish-preview"><canvas id="preview" width="880" height="290" aria-label="鱼儿外观预览"></canvas><span class="preview-label">一鱼一色 · 各有欢喜</span><span class="preview-temper" id="preview-temper"></span></div><div class="fish-varieties">${Object.entries(FISH_SPECIES).map(([species,label])=>`<div class="variety-group" role="group" aria-label="${label}"><span class="variety-label">${label}</span><div class="palette">${PALETTES.map((p,i)=>(p.species||'koi')===species?`<button type="button" class="variety-option ${i===0?'selected':''}" data-palette="${i}" aria-pressed="${i===0}" title="${p.note||p.name+'锦鲤'}"><span class="variety-dot" style="--fish-base:${p.base};--fish-spot:${p.spot}"></span><span>${p.name}</span></button>`:'').join('')}</div></div>`).join('')}<p id="palette-name" class="small-note">红白锦鲤 · 红白相映，悠然游弋</p></div><div class="form-row"><label for="fish-size">鱼儿大小</label><input id="fish-size" type="range" min="${KOI_SIZE.min}" max="${KOI_SIZE.max}" step="0.05" value="${KOI_SIZE.initial}"/><button id="new-pattern" class="edit-fish">换个花纹 ↻</button></div><p class="small-note">每种鱼按自身比例展示，大小可向左调小。</p><div class="form-row paint-tools"><label for="paint-toggle">手绘花纹</label><input id="paint-toggle" type="checkbox" aria-label="手绘花纹"/><span class="small-note">开启后在鱼身涂画</span><input id="paint-color" type="color" value="#bc5036" aria-label="画笔颜色"/><button id="clear-paint" type="button" class="edit-fish">清除</button></div><form id="add-fish-form"><div class="form-row"><label for="fish-name">给它起名</label><input id="fish-name" type="text" maxlength="12" placeholder="例如：小满、如意、听雨" autocomplete="off"/></div><div class="form-actions"><span class="small-note">它会记住你投下的每一粒鱼食</span><button class="primary" type="submit">放入池塘 ＋</button></div></form><div class="collection-head"><h3>我的小伙伴 <span id="collection-count" class="small-note"></span></h3><button class="edit-fish" id="restore-all" title="锦鲤回到刚来时的体型">全部还原体型</button></div><p class="temper-legend"><span><b>贪</b>贪吃 · 总第一个冲到食</span><span><b>怯</b>胆小 · 一点动静就躲开</span><span><b>独</b>独行 · 喜欢自己待着</span><span><b>亲</b>亲人 · 爱凑在鱼群里</span></p><div class="fish-grid" id="fish-grid" tabindex="0" role="region" aria-label="我的锦鲤列表"></div><div class="collection-nav"><span class="small-note">上下拖动列表查看更多</span><div><button type="button" class="edit-fish" id="fish-scroll-up" data-fish-scroll="-1" aria-label="向上翻阅锦鲤" aria-controls="fish-grid">↑ 上翻</button><button type="button" class="edit-fish" id="fish-scroll-down" data-fish-scroll="1" aria-label="向下翻阅锦鲤" aria-controls="fish-grid">下翻 ↓</button></div></div><div class="collection-foot"><span class="small-note" id="week-eaten"></span><button class="edit-fish" id="open-memorial">曾经的伙伴</button></div>`;
   previewFish={...createFish(0),temper:createFish(simulation.fish.length).temper,palette:0,angle:0,size:KOI_SIZE.initial,marks:[]};previewCanvas=$('#preview');
-  content.querySelectorAll('[data-palette]').forEach(b=>b.addEventListener('click',()=>{previewFish.palette=Number(b.dataset.palette);content.querySelectorAll('[data-palette]').forEach(s=>{s.classList.toggle('selected',s===b);s.setAttribute('aria-pressed',s===b);});$('#palette-name').textContent=PALETTES[previewFish.palette].name;}));
+  content.querySelectorAll('[data-palette]').forEach(b=>b.addEventListener('click',()=>{previewFish.palette=Number(b.dataset.palette);content.querySelectorAll('[data-palette]').forEach(s=>{s.classList.toggle('selected',s===b);s.setAttribute('aria-pressed',s===b);});const p=fishPalette(previewFish);$('#palette-name').textContent=p.note?`${p.name} · ${p.note}`:`${p.name}锦鲤 · 悠然游弋`;const kind=p.species||'koi';$('#preview').setAttribute('aria-label',`${p.name}外观预览`);$('.preview-label').textContent=`${FISH_SPECIES[kind]} · ${p.name}`;}));
   let painting=false;
   $('#paint-toggle').addEventListener('change',e=>{previewFish.painting=e.target.checked;previewCanvas.style.cursor=previewFish.painting?'crosshair':'default';});
   $('#clear-paint').addEventListener('click',()=>{previewFish.marks=[];});
-  function brush(e){if(!previewFish?.painting||!painting)return;const box=previewCanvas.getBoundingClientRect(),scale=previewFish.size*PREVIEW_K;const x=((e.clientX-box.left)*previewCanvas.width/box.width-previewCanvas.width*.53)/scale,y=((e.clientY-box.top)*previewCanvas.height/box.height-previewCanvas.height*.5)/scale;if(x < -32 || x > 32 || Math.abs(y)>12)return;const mark={x,y,r:3,color:$('#paint-color').value};if(previewFish.marks.length<400)previewFish.marks.push(mark);}
+  function brush(e){if(!previewFish?.painting||!painting)return;const box=previewCanvas.getBoundingClientRect(),scale=fishSize(previewFish)*PREVIEW_K;const x=((e.clientX-box.left)*previewCanvas.width/box.width-previewCanvas.width*.53)/scale,y=((e.clientY-box.top)*previewCanvas.height/box.height-previewCanvas.height*.5)/scale;if(x < -32 || x > 32 || Math.abs(y)>12)return;const mark={x,y,r:3,color:$('#paint-color').value};if(previewFish.marks.length<400)previewFish.marks.push(mark);}
   previewCanvas.addEventListener('pointerdown',e=>{painting=true;previewCanvas.setPointerCapture(e.pointerId);brush(e);});previewCanvas.addEventListener('pointermove',brush);previewCanvas.addEventListener('pointerup',()=>painting=false);previewCanvas.addEventListener('pointercancel',()=>painting=false);
   $('#fish-size').addEventListener('input',e=>previewFish.size=clamp(Number(e.target.value),KOI_SIZE.min,KOI_SIZE.max));$('#new-pattern').addEventListener('click',()=>previewFish.seed=Math.floor(Math.random()*100000));
   $('#open-memorial')?.addEventListener('click',()=>renderMemorial());
@@ -690,7 +836,7 @@ function renderFish(){const content=$('#panel-content');content.innerHTML=`<p cl
     persist();renderCollection();
     toast(`已还原 ${grown.length} 尾锦鲤的体型，吃食记录都还在`);
   });
-  $('#add-fish-form').addEventListener('submit',e=>{e.preventDefault();if(simulation.fish.length>=60)return toast('池塘最多容纳 60 尾锦鲤');const f={...createFish(simulation.fish.length),palette:previewFish.palette,size:clamp(previewFish.size,KOI_SIZE.min,KOI_SIZE.max),seed:previewFish.seed,marks:previewFish.marks.map(m=>({...m}))};f.name=$('#fish-name').value.trim().slice(0,12)||f.name;simulation.fish.push(f);simulation.confineFish(f);uploadSprites();$('#fish-name').value='';updateMeta();persist();renderCollection();toast(`${f.name} 已游入池塘`);});renderCollection();ensureFrame();}
+  $('#add-fish-form').addEventListener('submit',e=>{e.preventDefault();if(simulation.fish.length>=60)return toast('池塘最多容纳 60 尾鱼儿');const f={...createFish(simulation.fish.length),palette:previewFish.palette,size:clamp(previewFish.size,KOI_SIZE.min,KOI_SIZE.max),baseSize:clamp(previewFish.size,KOI_SIZE.min,KOI_SIZE.max),seed:previewFish.seed,marks:previewFish.marks.map(m=>({...m}))};f.name=$('#fish-name').value.trim().slice(0,12)||f.name;simulation.fish.push(f);simulation.confineFish(f);uploadSprites();$('#fish-name').value='';updateMeta();persist();renderCollection();toast(`${f.name} 已游入池塘`);});renderCollection();ensureFrame();}
 // The preview shows the koi that is about to be added, so it also names the temperament she will get.
 function syncPreviewTemper(){
   const el=$('#preview-temper');
@@ -698,6 +844,7 @@ function syncPreviewTemper(){
   el.textContent=`性子：${TEMPER_NAME[previewFish.temper]||'随缘'}`;
 }
 function renderCollection(){  const grid=$('#fish-grid');if(!grid)return; // a koi's own page has no grid
+  const scrollTop=grid.scrollTop;
   const week=$('#week-eaten');if(week)week.textContent=`本周池中共吃了 ${weeklyEaten()} 粒`;
   $('#collection-count').textContent=`/ ${simulation.fish.length} 尾`;if(previewFish)previewFish.temper=createFish(simulation.fish.length).temper;syncPreviewTemper();while(grid.firstChild)grid.removeChild(grid.firstChild);for(const f of simulation.fish){const tile=document.createElement('div');tile.className='fish-tile';const thumb=document.createElement('div');thumb.className='fish-thumb';thumb.append(thumbnail(f));
 const since=f.lastMeal?Date.now()-f.lastMeal:Infinity;
@@ -714,7 +861,8 @@ grow.innerHTML=`<i style="width:${(Math.min(1,Math.log1p(Math.max(0,f.eaten-(f.g
 grow.title=`吃过 ${f.eaten} 粒`;
 const foot=document.createElement('div');foot.className='fish-tile-foot';const name=document.createElement('span');name.textContent=f.name;const edit=document.createElement('button');edit.className='edit-fish';edit.textContent='改名';edit.setAttribute('aria-label',`给${f.name}改名`);edit.addEventListener('click',()=>{const input=document.createElement('input');input.type='text';input.value=f.name;input.maxLength=12;input.setAttribute('aria-label','锦鲤新名字');input.style.cssText='padding:5px;min-width:0;font-size:10px';name.replaceWith(input);edit.textContent='保存';edit.setAttribute('aria-label',`保存${f.name}的新名字`);let done=false;const commit=()=>{if(done)return;done=true;f.name=input.value.trim().slice(0,12)||f.name;persist();renderCollection();toast('名字已保存');};edit.onclick=commit;input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();commit();}if(e.key==='Escape'){e.stopPropagation();renderCollection();}});input.focus();input.select();},{once:true});const release=document.createElement('button');release.className='edit-fish release-fish';release.textContent='放生';release.setAttribute('aria-label',`放生${f.name}`);let armed=0;release.addEventListener('click',()=>{if(simulation.fish.length<=1)return toast('池塘里至少留一尾锦鲤');if(!armed){release.textContent='确认放生';release.classList.add('armed');armed=setTimeout(()=>{armed=0;release.textContent='放生';release.classList.remove('armed');},3000);return;}clearTimeout(armed);releaseFish(f);});const temper=document.createElement('b');temper.className='temper';temper.textContent=TEMPER_LABEL[f.temper]||'';temper.title=TEMPER_NAME[f.temper]||'';
 const label=document.createElement('span');label.className='fish-tile-name';label.append(name,temper);
-const actions=document.createElement('span');actions.className='fish-actions';actions.append(edit,release);foot.append(label,actions);tile.append(thumb,grow,foot);grid.append(tile);}}
+const actions=document.createElement('span');actions.className='fish-actions';actions.append(edit,release);foot.append(label,actions);tile.append(thumb,grow,foot);grid.append(tile);}
+  grid.scrollTop=scrollTop;syncCollectionScroll();}
 // A koi's own page: how long she has been here, what she has eaten, who she swims beside.
 // How much the whole pond has eaten over the last seven days.
 function weeklyEaten(){if(!daily||!daily.eaten)return 0;return Object.keys(daily.eaten).reduce((n,k)=>n+(daily.eaten[k]||0),0);}
@@ -758,7 +906,7 @@ function renderCompare(a,b){
   const ageOf=f=>{const g=koiAge(f);return g?g.days+' 天':null;};
   $('#panel-title').textContent='比一比';
   $('#panel-eyebrow').textContent='SIDE BY SIDE';
-  $('#panel-content').innerHTML=`<div class="koi-compare"><div class="cmp-head"><span>${a.name}</span><span>${b.name}</span></div><div class="cmp-fish"><span id="cmp-a"></span><span id="cmp-b"></span></div><ul class="cmp-stats"><li><span>${PALETTES[a.palette].name}</span><em>花色</em><span>${PALETTES[b.palette].name}</span></li><li><span>${TEMPER_LABEL[a.temper]||'—'}</span><em>性子</em><span>${TEMPER_LABEL[b.temper]||'—'}</span></li><li><span>${a.eaten} 粒</span><em>吃下</em><span>${b.eaten} 粒</span></li><li><span>${grew(a)}</span><em>体型</em><span>${grew(b)}</span></li><li><span>${ageOf(a)||'—'}</span><em>年纪</em><span>${ageOf(b)||'—'}</span></li></ul><div class="profile-actions"><button class="edit-fish" id="cmp-back">← 回到小伙伴</button></div></div>`;
+  $('#panel-content').innerHTML=`<div class="koi-compare"><div class="cmp-head"><span>${a.name}</span><span>${b.name}</span></div><div class="cmp-fish"><span id="cmp-a"></span><span id="cmp-b"></span></div><ul class="cmp-stats"><li><span>${PALETTES[a.palette].name}</span><em>品种</em><span>${PALETTES[b.palette].name}</span></li><li><span>${TEMPER_LABEL[a.temper]||'—'}</span><em>性子</em><span>${TEMPER_LABEL[b.temper]||'—'}</span></li><li><span>${a.eaten} 粒</span><em>吃下</em><span>${b.eaten} 粒</span></li><li><span>${grew(a)}</span><em>体型</em><span>${grew(b)}</span></li><li><span>${ageOf(a)||'—'}</span><em>年纪</em><span>${ageOf(b)||'—'}</span></li></ul><div class="profile-actions"><button class="edit-fish" id="cmp-back">← 回到小伙伴</button></div></div>`;
   $('#cmp-a').append(thumbnail(a,150,84));
   $('#cmp-b').append(thumbnail(b,150,84));
   $('#cmp-back').addEventListener('click',()=>{compareWith=null;$('#panel-title').textContent='我的锦鲤';$('#panel-eyebrow').textContent='MEET YOUR LITTLE FRIENDS';renderFish();});
@@ -1023,9 +1171,10 @@ addEventListener('online',()=>weatherWake(0));
 addEventListener('focus',()=>weatherWake(WEATHER_FRESH));
 addEventListener('pageshow',event=>{if(event.persisted)weatherWake(WEATHER_FRESH);});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)weatherWake(WEATHER_FRESH);});
-function renderSettings(){$('#panel-content').innerHTML=`<p class="description">把这方小天地，调成你喜欢的模样。</p><div class="setting-row"><div>游动速度<small>慢一点，也是一种生活</small></div><input id="swim-speed" type="range" aria-label="游动速度" min="0.3" max="2" step="0.1" value="${settings.speed}"/></div>${[['turtles','小乌龟','两位慢悠悠的池塘住客'],['crabs','小螃蟹','在池边石头上横着走，一有动静就钻进水里'],['butterflies','蝴蝶与蜻蜓','春夏秋随季节出现，冬季隐藏；夏夜萤火点点'],['names','显示锦鲤名字','在水面认出你的每一位朋友'],['chat','好友对话','两尾常在一处的鱼靠近时，会小声聊上一句']].map(([k,n,d])=>`<div class="setting-row"><div>${n}<small>${d}</small></div><input data-setting="${k}" type="checkbox" aria-label="${n}" ${settings[k]?'checked':''}/></div>`).join('')}<div class="setting-row"><div>画面品质<small>节能模式限制至 30 帧</small></div><select id="quality" aria-label="画面品质"><option value="high" ${settings.quality==='high'?'selected':''}>细腻 · 60 帧</option><option value="eco" ${settings.quality==='eco'?'selected':''}>节能 · 30 帧</option></select></div><h3>声音</h3><div class="setting-row"><div>总音量<small>卡片顶部的声音图标可随时开关全部声音</small></div><input id="volume" type="range" aria-label="总音量" min="0" max="1" step="0.05" value="${settings.volume}"/></div>${[['water','waterVol','池水轻漾','轻柔池水作背景，音量可以单独调整'],['weatherSound','weatherVol','四季环境音','春听鸟鸣，夏听蝉鸣，秋听叶响，冬听轻风；雨雪随天气变化']].map(([k,v,n,d])=>`<div class="setting-row"><div>${n}<small>${d}</small></div><div class="sound-ctl"><input data-vol="${v}" type="range" aria-label="${n}音量" min="0" max="1" step="0.05" value="${settings[v]}"/><input data-sound="${k}" type="checkbox" aria-label="${n}" ${settings[k]?'checked':''}/></div></div>`).join('')}<div class="setting-row"><div>互动水声<small>投喂、吞食与轻点水面的声音</small></div><input data-sound="sfx" type="checkbox" aria-label="互动水声" ${settings.sfx?'checked':''}/></div>${window.PondHost?`<div class="setting-row"><div>手机动态壁纸<small id="wallpaper-note">${PondHost.isWallpaperActive()?'池塘已在桌面上 · 轻点桌面空白处投喂':'把池塘设为手机桌面背景'}${PondHost.wallpaperStatus?.()?`<br>壁纸状态：${PondHost.wallpaperStatus().replace(/[<>&]/g,'')}`:''}</small></div><button id="set-wallpaper" class="secondary">设为壁纸</button></div>`:''}`;const layoutRow=`<div class="setting-row"><div>显示布局<small>底图方向：自动适配在竖屏窗口里旋转，双屏独立保持横向</small></div><select id="display-mode" aria-label="显示布局"><option value="auto" ${settings.displayMode==='auto'?'selected':''}>自动适配</option><option value="dual" ${settings.displayMode==='dual'?'selected':''}>双屏独立</option><option value="portrait" ${settings.displayMode==='portrait'?'selected':''}>竖屏适配</option></select></div>`;
+function renderSettings(){$('#panel-content').innerHTML=`<p class="description">把这方小天地，调成你喜欢的模样。</p><div class="setting-row"><div>游动速度<small>慢一点，也是一种生活</small></div><input id="swim-speed" type="range" aria-label="游动速度" min="0.3" max="2" step="0.1" value="${settings.speed}"/></div>${[['turtles','小乌龟','种类、名字与数量可在「我的乌龟」中配置'],['crabs','小螃蟹','在池边石头上横着走，一有动静就钻进水里'],['butterflies','蝴蝶与蜻蜓','春夏秋随季节出现，冬季隐藏；夏夜萤火点点'],['names','显示锦鲤名字','在水面认出你的每一位朋友'],['chat','好友对话','两尾常在一处的鱼靠近时，会小声聊上一句']].map(([k,n,d])=>`<div class="setting-row"><div>${n}<small>${d}</small></div><input data-setting="${k}" type="checkbox" aria-label="${n}" ${settings[k]?'checked':''}/></div>`).join('')}<div class="setting-row"><div>画面品质<small>节能模式限制至 30 帧</small></div><select id="quality" aria-label="画面品质"><option value="high" ${settings.quality==='high'?'selected':''}>细腻 · 60 帧</option><option value="eco" ${settings.quality==='eco'?'selected':''}>节能 · 30 帧</option></select></div><h3>声音</h3><div class="setting-row"><div>总音量<small>卡片顶部的声音图标可随时开关全部声音</small></div><input id="volume" type="range" aria-label="总音量" min="0" max="1" step="0.05" value="${settings.volume}"/></div>${[['water','waterVol','池水轻漾','轻柔池水作背景，音量可以单独调整'],['weatherSound','weatherVol','四季环境音','春听鸟鸣，夏听蝉鸣，秋听叶响，冬听轻风；雨雪随天气变化']].map(([k,v,n,d])=>`<div class="setting-row"><div>${n}<small>${d}</small></div><div class="sound-ctl"><input data-vol="${v}" type="range" aria-label="${n}音量" min="0" max="1" step="0.05" value="${settings[v]}"/><input data-sound="${k}" type="checkbox" aria-label="${n}" ${settings[k]?'checked':''}/></div></div>`).join('')}<div class="setting-row"><div>互动水声<small>投喂、吞食与轻点水面的声音</small></div><input data-sound="sfx" type="checkbox" aria-label="互动水声" ${settings.sfx?'checked':''}/></div>${window.PondHost?`<div class="setting-row"><div>手机动态壁纸<small id="wallpaper-note">${PondHost.isWallpaperActive()?'池塘已在桌面上 · 轻点桌面空白处投喂':'把池塘设为手机桌面背景'}${PondHost.wallpaperStatus?.()?`<br>壁纸状态：${PondHost.wallpaperStatus().replace(/[<>&]/g,'')}`:''}</small></div><button id="set-wallpaper" class="secondary">设为壁纸</button></div>`:''}`;const layoutRow=`<div class="setting-row"><div>显示布局<small>底图方向：自动适配在竖屏窗口里旋转，双屏独立保持横向</small></div><select id="display-mode" aria-label="显示布局"><option value="auto" ${settings.displayMode==='auto'?'selected':''}>自动适配</option><option value="dual" ${settings.displayMode==='dual'?'selected':''}>双屏独立</option><option value="portrait" ${settings.displayMode==='portrait'?'selected':''}>竖屏适配</option></select></div>`;
 const screenRow=desktopHost?`<div class="setting-row"><div>屏幕显示<small>单屏只在主屏显示池塘；多屏每块屏幕各自一个池塘；共用把所有屏幕拼成一个池塘</small></div><select id="screen-mode" aria-label="屏幕显示"><option value="single" ${settings.screenMode==='single'?'selected':''}>单屏幕显示</option><option value="multi" ${settings.screenMode==='multi'?'selected':''}>多屏幕显示</option><option value="shared" ${settings.screenMode==='shared'?'selected':''}>多屏共用显示</option></select></div>`:'';
 $('#panel-content').insertAdjacentHTML('afterbegin',screenRow+layoutRow);
+  const turtleRow=$('[data-setting="turtles"]').closest('.setting-row');const manageTurtles=document.createElement('button');manageTurtles.type='button';manageTurtles.className='edit-fish';manageTurtles.textContent='管理乌龟 →';manageTurtles.addEventListener('click',()=>openPanel('turtles'));turtleRow.append(manageTurtles);
 $('#display-mode').addEventListener('change',e=>{settings.displayMode=e.target.value;resize();persist();toast(e.target.value==='dual'?'已切换为双屏独立布局':e.target.value==='portrait'?'已切换为竖屏适配':'已切换为自动适配');});
 $('#screen-mode')?.addEventListener('change',e=>{settings.screenMode=e.target.value;settings.screenModeSet=true;persist();toast(e.target.value==='single'?'只在主屏幕显示池塘':e.target.value==='shared'?'所有屏幕拼成一个池塘':'每块屏幕各自显示池塘');});
 ;$('#set-wallpaper')?.addEventListener('click',()=>PondHost.setWallpaper());$('#swim-speed').addEventListener('input',e=>{settings.speed=Number(e.target.value);scheduleSave();});document.querySelectorAll('[data-setting]').forEach(input=>input.addEventListener('change',()=>{settings[input.dataset.setting]=input.checked;persist();}));$('#quality').addEventListener('change',e=>{settings.quality=e.target.value;resize();persist();});const hint=()=>{if(!sound.active)toast('点击右上角声音按钮即可试听');};document.querySelectorAll('[data-sound]').forEach(input=>input.addEventListener('change',()=>{settings[input.dataset.sound]=input.checked;sound.configure(settings);persist();hint();}));document.querySelectorAll('[data-vol]').forEach(input=>input.addEventListener('input',()=>{settings[input.dataset.vol]=Number(input.value);sound.configure(settings);scheduleSave();}));$('#volume').addEventListener('input',e=>{settings.volume=Number(e.target.value);sound.configure(settings);scheduleSave();});}
@@ -1074,7 +1223,7 @@ function disposePage(){
   cancelAnimationFrame(frameHandle);cancelAnimationFrame(resizeHandle);frameStarted=false;
   renderer?.dispose?.();renderer=null;scene=null;bedImage=null;
   backgroundCache.clear();backgroundSizes.clear();for(const mask of backgroundMasks.values())mask.width=mask.height=1;backgroundMasks.clear();
-  spriteCache.clear();previewSprite=null;previewCanvas=null;previewFish=null;labels.width=labels.height=1;
+  spriteCache.clear();turtlePreviewSprites.clear();previewSprite=null;previewCanvas=null;previewFish=null;previewTurtle=null;labels.width=labels.height=1;
   clearInterval(clockTimer);clearInterval(weatherTimer);clearTimeout(weatherRetryTimer);clearTimeout(persistTimer);clearTimeout(cardIdleTimer);clearTimeout(tipTimer);clearTimeout(arriveTimer);clearTimeout(toastTimer);
   citySearchController?.abort();sound.context?.close?.().catch(()=>{});
 }

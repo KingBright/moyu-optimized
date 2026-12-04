@@ -1,8 +1,8 @@
 // Everything alive in the pond besides the simulation: koi drawing, turtles, frogs, butterflies, petals, weather.
 (function (root) {
   'use strict';
-  const { PALETTES, fishPalette, BODY, POND_MAPS, PondHabitat, clamp, wrap, fishPose, randomSeed } = root.PondCore;
-  const { halfWidth, girthOf } = root.PondArt;
+  const { PALETTES, fishPalette, fishSize, fishMotion, fishFinSpread, DEFAULT_TURTLES, TURTLE_SPECIES, BODY, POND_MAPS, PondHabitat, clamp, wrap, fishPose, randomSeed } = root.PondCore;
+  const { halfWidth, girthOf, turtleShellHalfWidth } = root.PondArt;
   const TAU = Math.PI * 2;
   // The moon takes this long to clear the bank at either end of the night, so it appears and
   // disappears by degrees around sunset and sunrise instead of snapping on and off.
@@ -156,9 +156,8 @@
   }
   function lerpLook(a, b, t) { for (const k in b) { if (Array.isArray(b[k])) for (let i = 0; i < b[k].length; i++) a[k][i] += (b[k][i] - a[k][i]) * t; else a[k] += (b[k] - a[k]) * t; } }
 
-  // How far the turtle's centre must stay from the water's edge: the shell is 22 wide and the front
-  // flippers reach about 29 from the middle, so 25 (the old value) let a flipper poke out of the pond.
-  const TURTLE_CLEARANCE = 34;
+  // Include the extended head, longer Reeves' tail and the small surface magnification in the clearance.
+  const TURTLE_CLEARANCE = 38;
   class Turtle {
     constructor(variant, rnd) {
       // 0.8× the old shell: the pond's turtles read as too big beside the koi.
@@ -215,7 +214,7 @@
       this.look += (this.lookGoal - this.look) * Math.min(1, dt * 1.5);
       this.neck += ((this.surfaced > 0 ? 1.25 : resting ? .75 : 1) - this.neck) * Math.min(1, dt * 1.5);
     }
-    headPos(w, h, scale) { const s = scale * this.size, d = (20 + 10 * this.neck) * s; return [this.x * w + Math.cos(this.angle) * d, this.y * h + Math.sin(this.angle) * d]; }
+    headPos(w, h, scale) { const s = scale * this.size, d = (15.5 + 2.9 * this.neck + 15 * TURTLE_SPECIES[this.variant].headLength) * s; return [this.x * w + Math.cos(this.angle) * d, this.y * h + Math.sin(this.angle) * d]; }
     draw(R, w, h, scale, look) {
       const S = R.sprites, v = this.variant, s = scale * this.size * (1 + (.5 - this.depth) * .08), x = this.x * w, y = this.y * h, a = this.angle, c = Math.cos(a), si = Math.sin(a);
       const fogA = .03 + this.depth * .3, fog = [look.water[0], look.water[1], look.water[2], fogA];
@@ -229,11 +228,11 @@
       const swim = this.rest > 0 || this.surfaced > 0 ? .25 : 1, st = this.stroke;
       for (const side of [1, -1]) {
         const ph = side > 0 ? 0 : Math.PI;
-        part('back', -13, side * 11, side * (2.3 + Math.sin(st + ph + Math.PI) * .38 * swim), side < 0);
-        part('front', 11, side * 12.8, side * (.85 + (.5 - .5 * Math.cos(st + ph)) * .95 * swim), side < 0);
+        part('back', -12, side * turtleShellHalfWidth(-12, v) * .78, side * (2.3 + Math.sin(st + ph + Math.PI) * .32 * swim), side < 0);
+        part('front', 11, side * turtleShellHalfWidth(11, v) * .8, side * (.5 + (.5 - .5 * Math.cos(st + ph)) * .8 * swim), side < 0);
       }
       part('tail', -20.5, 0, Math.PI + Math.sin(st * .5) * .25, false);
-      part('head', 16 + 3.5 * this.neck, 0, this.look, false);
+      part('head', 15.5 + 2.9 * this.neck, 0, this.look, false);
       part('shell', 0, 0, 0, false);
     }
   }
@@ -605,7 +604,8 @@
     constructor(R, sim, rnd = Math.random) {
       this.R = R; this.sim = sim; this.rnd = rnd; this.time = 0; this.w = 1; this.h = 1; this.scale = 1;
       this.chats = []; this.nextChat = 6;
-      this.turtles = [0, 1].map(v => new Turtle(v, rnd));
+      this.turtles = DEFAULT_TURTLES.map(t => Object.assign(new Turtle(t.variant, rnd), t));
+      this.turtleCollection = null;
       this.butterflies = [0, 1, 2].map(s => new Butterfly(s, rnd));
       this.dragonflies = [0, 1].map(s => new Dragonfly(s, rnd));
       this.crabs = [0, 1, 0].map(v => new Crab(v, rnd)); this.crabHomes = []; this.crabTaken = [];
@@ -614,6 +614,7 @@
       this.frogHomes = []; this.frogHomeDefs = []; this.frogSpots = []; this.frogCount = 0; this.activeFrogs = [];
       this.petals = []; this.flies = []; this.lures = []; this.rain = []; this.snow = []; this.splashes = []; this.motes = []; this.wakes = new Map();
       this.lotusPlants = []; this.plantRipples = []; this.waterRipples = [];
+      this.grassPlants = [];
       this.lotusBuds = []; this.bloomStart = 0; this.lanterns = []; this.sparkles = [];
       this.setSeason('spring');
       // Lightning in a downpour; each flash asks the app for the thunder that follows it.
@@ -625,6 +626,19 @@
     this.moonAt = [0, 0]; this.moonHome = null; this.nightWindow = null; this.moonDisc = [0, 0, 1, 0]; this.moonFade = 0;
       this.pose = new Float32Array((BODY.segments + 1) * 4);
       this.spots = []; this.finTint = PALETTES.map(p => [...rgb(p.fin), .9]);
+    }
+    syncTurtles(collection) {
+      if (!Array.isArray(collection) || this.turtleCollection === collection) return;
+      const existing = new Map(this.turtles.map(t => [t.id, t]));
+      this.turtles = collection.map(config => {
+        const t = existing.get(config.id) || new Turtle(config.variant, this.rnd);
+        // Editing a name, species or size retains each resident's position and swimming state.
+        Object.assign(t, config);
+        const safe = this.sim.habitat?.project(t.x * this.w, t.y * this.h, TURTLE_CLEARANCE * t.size * this.scale);
+        if (safe) { t.x = safe[0] / this.w; t.y = safe[1] / this.h; }
+        return t;
+      });
+      this.turtleCollection = collection;
     }
     setSeason(season) {
       this.season=season in POND_MAPS?season:'spring';this.map=POND_MAPS[this.season];
@@ -989,6 +1003,11 @@
         const [x,y]=this.sim.habitat.project(ix+dx*this.scale,iy+dy*this.scale,r+motionMargin);
         return {sprite,x,y,s,angle,phase:i*2.17,r,leaf,motionMargin,rootOffset:sprite==='lotusFlower'?30*s:0,water:leaf?.35:0,pool:leaf?.35:0,ox:0,oy:0,vx:0,vy:0,ja:0,jv:0,bend:0,bv:0};
       });
+      const grassOffsets = [[-116,50,.58,-.14],[-98,30,.46,.02],[-82,68,.82,.1],[-62,45,.7,-.08],[-45,76,.55,.18],[-24,55,.62,-.18],[-4,82,.76,.04],[18,55,.66,.12],[36,76,.84,-.12],[58,44,.56,.2],[76,66,.72,-.04],[101,35,.5,.1],[118,58,.62,-.16]];
+      this.grassPlants = grassOffsets.map(([dx,dy,s,a],i)=>{
+        const size=s*this.scale, at=this.sim.habitat.project(ix+dx*this.scale,iy+dy*this.scale,22*this.scale);
+        return at ? {x:at[0],y:at[1],s:size,angle:a,phase:i*1.7,rustle:0,cover:0,hit:0} : null;
+      }).filter(Boolean);
       for(const p of this.lotusPlants){
         if(p.sprite==='lotusFlower'||p.sprite==='lotusLeaf')this.spots.push([p.x,p.y]);
         if(p.sprite==='lotusBud')this.buds.push([p.x,p.y-15*p.s]);
@@ -1082,7 +1101,9 @@
         p.water = weather === 'rain' ? Math.min(1, p.water + dt * (.12 + .22 * rainK)) : Math.max(0, p.water - dt * .006);
         p.pool += (p.water - p.pool) * Math.min(1, dt * 2.2);
       }
+      this.syncTurtles(settings.turtleCollection);
       if (settings.turtles) for (const t of this.turtles) t.update(dt, w, h, scale, this);
+      this.updateGrassInteractions(dt);
       // Crabs come out in any weather but snow.
       const crabsOut = settings.crabs !== false && weather !== 'snow';
       for (const c of this.crabs) {
@@ -1220,10 +1241,10 @@
       // Koi cruising just under the surface leave faint wakes.
       for (const f of this.sim.fish) {
         if (f.v === undefined) continue;
-        const L = BODY.length * f.size * this.sim.scale, bl = f.v / L;
+        const L = BODY.length * fishSize(f) * this.sim.scale, bl = f.v / L;
         if (f.depth < .22 && bl > .45) {
           const t = (this.wakes.get(f) || 0) - dt;
-          if (t <= 0) { const s = f.size * this.sim.scale; this.drop(f.x * w + Math.cos(f.angle) * BODY.nose * s, f.y * h + Math.sin(f.angle) * BODY.nose * s, 3.2 * scale, .04 * (1 - f.depth / .22) * Math.min(2, bl)); this.wakes.set(f, .14); }
+          if (t <= 0) { const s = fishSize(f) * this.sim.scale; this.drop(f.x * w + Math.cos(f.angle) * BODY.nose * s, f.y * h + Math.sin(f.angle) * BODY.nose * s, 3.2 * scale, .04 * (1 - f.depth / .22) * Math.min(2, bl)); this.wakes.set(f, .14); }
           else this.wakes.set(f, t);
         }
       }
@@ -1276,6 +1297,23 @@
         p.bv += (-28 * p.bend - 4.5 * p.bv) * e; p.bend = clamp(p.bend + p.bv * e, -4, 4);
       }
     }
+    updateGrassInteractions(dt) {
+      for (const g of this.grassPlants) {
+        let fishHit = 0, turtleHit = 0;
+        for (const f of this.sim.fish) {
+          const d = Math.hypot(f.x * this.w - g.x, f.y * this.h - g.y);
+          if (d < 82 * this.scale) fishHit = Math.max(fishHit, 1 - d / (82 * this.scale));
+        }
+        for (const t of this.turtles) {
+          const d = Math.hypot(t.x * this.w - g.x, t.y * this.h - g.y);
+          if (d < 96 * this.scale) turtleHit = Math.max(turtleHit, 1 - d / (96 * this.scale));
+        }
+        const hit = Math.max(fishHit, turtleHit * .9);
+        g.hit += (hit - g.hit) * Math.min(1, dt * 6);
+        g.rustle += ((hit * 1.2 + Math.sin(this.time * 1.4 + g.phase) * .08) - g.rustle) * Math.min(1, dt * 5);
+        g.cover += ((turtleHit * .72 + fishHit * .42) - g.cover) * Math.min(1, dt * 3.5);
+      }
+    }
     plantPose(p) {
       const t = this.time, unit = this.scale, calm = this.calm ? .3 : 1;
       const wind = (.75 + this.look.wave * .8 + (this.look.rainK || 0) * .45) * calm;
@@ -1317,30 +1355,30 @@
     }
     bodyLight(f) {
       if (!f.light || f.light.seed !== f.seed || f.light.palette !== f.palette) {
-        const girth = girthOf(f.seed), widths = new Float32Array(BODY.segments + 1), kind = fishPalette(f).kind;
-        for (let i = 0; i <= BODY.segments; i++) widths[i] = halfWidth(BODY.nose - i * BODY.length / BODY.segments, girth) / BODY.half;
+        const girth = girthOf(f.seed), widths = new Float32Array(BODY.segments + 1), pal = fishPalette(f), kind = pal.kind;
+        for (let i = 0; i <= BODY.segments; i++) widths[i] = halfWidth(BODY.nose - i * BODY.length / BODY.segments, girth, pal.shape) / BODY.half;
         f.light = { seed: f.seed, palette: f.palette, widths, metal: kind === 'ogon' ? 1 : 0, gloss: kind === 'ogon' ? .28 : kind === 'karasu' ? .14 : .32 };
       }
       return f.light;
     }
     koi(f, cell) {
-      const R = this.R, look = this.look, s = f.size * this.sim.scale, pose = fishPose(f, s, this.pose), cx = f.x * this.w, cy = f.y * this.h;
+      const R = this.R, look = this.look, s = fishSize(f) * this.sim.scale, pose = fishPose(f, s, this.pose), cx = f.x * this.w, cy = f.y * this.h;
       const k = 1 - f.depth * .09, fogA = .05 + f.depth * .34, fog = [look.water[0], look.water[1], look.water[2], fogA];
       // The shadow lies on the bed: a fish near the bottom casts a dark, sharp one right beside it;
       // one cruising at the surface casts it further off, larger in blur and a little paler.
       const off = (6 + (1 - f.depth) * 30) * this.scale, dx = look.shadowDir[0] * off, dy = look.shadowDir[1] * off, sh = [0, 0, 0, .72 - (1 - f.depth) * .18], blur = [(1 - f.depth) * 1.1, 0, 0, 0];
       // Pectoral fins spread when gliding or braking, fold back at speed, the inner one flares in a turn.
-      const L = BODY.length * s, bl = f.v / L, pal = fishPalette(f), finDef = R.sprites[pal.kind === 'utsuri' ? 'finMoto' : 'fin'];
+      const L = BODY.length * s, bl = f.v / L, pal = fishPalette(f);
       const tint = pal.kind === 'utsuri' ? [1, 1, 1, .92] : this.finTint[f.palette];
       // Eased, not switched: the fanning fades out as the fish picks up thrust, so it never pops on and off.
-      const fan = clamp(1 - f.thrust / .45, 0, 1);
-      const base = 1.05 - .6 * clamp(bl / 1.4, 0, 1) + Math.sin(this.time * 4.2 + f.seed) * .16 * fan;
-      const fins = [[4, .95, 1], [8, .55, .58]];
-      for (const [i, spreadK, size] of fins) {
-        const px = pose[i * 4], py = pose[i * 4 + 1], nx = pose[i * 4 + 2], ny = pose[i * 4 + 3], heading = Math.atan2(-nx, ny), hw = halfWidth(BODY.nose - i * BODY.length / BODY.segments, girthOf(f.seed)) * s * .8;
+      const motion = fishMotion(f), fins = [[motion.pectoral || 4, 0, 1], [motion.pelvic, 1, .58]], finScale = motion.finScale;
+      for (const [i, pair, size] of fins) {
+        const finName = pal.kind === 'utsuri' ? 'finMoto' : motion.finStyle === 'round' ? 'finRound' : motion.finStyle === 'long' ? 'finLong' : motion.finStyle === 'small' ? 'finSmall' : motion.finStyle === 'pointed' ? 'finPointed' : motion.finStyle === 'dragon' ? 'finDragon' : 'fin';
+        const finDef = R.sprites[finName] || R.sprites.fin;
+        const px = pose[i * 4], py = pose[i * 4 + 1], nx = pose[i * 4 + 2], ny = pose[i * 4 + 3], heading = Math.atan2(-nx, ny), hw = halfWidth(BODY.nose - i * BODY.length / BODY.segments, girthOf(f.seed), pal.shape) * s * .8;
         for (const side of [1, -1]) {
-          const spread = (base + clamp(side * f.turn * .35, -.3, .5)) * spreadK, ang = heading + side * (Math.PI - spread);
-          const X = cx + (px + nx * hw * side - cx) * k, Y = cy + (py + ny * hw * side - cy) * k, fs = s * k * .85 * size;
+          const spread = fishFinSpread(f, side, pair, bl), ang = heading + side * (Math.PI - spread);
+          const X = cx + (px + nx * hw * side - cx) * k, Y = cy + (py + ny * hw * side - cy) * k, fs = s * k * .85 * size * finScale;
           R.sprite('under', finDef, X, Y, ang, fs, side * fs, tint, fog);
           if (size === 1) R.sprite('shadow', finDef, X + dx, Y + dy, ang, fs, side * fs, [0, 0, 0, sh[3] * .6], blur);
         }
@@ -1350,6 +1388,12 @@
     }
     draw(settings) {
       const R = this.R, look = this.look, { w, h, scale } = this, sim = this.sim;
+      // Submerged plants sit behind the animals. They are visual habitat only, so fish can weave
+      // through them without adding collision obstacles to the shared pond boundary.
+      for (const g of this.grassPlants) {
+        const sway = Math.sin(this.time * .8 + g.phase) * .07 + Math.sin(this.time * 1.6 + g.phase * .7) * .025 + g.rustle * .18;
+        if (R.sprites.submergedGrass) R.sprite('under', R.sprites.submergedGrass, g.x, g.y, g.angle + sway, g.s, g.s, [1, 1, 1, .82]);
+      }
       // Underwater, deepest first.
       const items = this.depthItems; let count = 0;
       for (let i = 0; i < sim.fish.length; i++) {
@@ -1362,6 +1406,12 @@
       }
       items.length = count; items.sort((a, b) => b.d - a.d);
       for (const it of items) { if (it.t) it.t.draw(R, w, h, scale, look); else if (it.f.spriteReady && it.f.spine) this.koi(it.f, it.i); }
+      // Active blades briefly pass in front of nearby animals: visual hide-and-seek only, never a collision obstacle.
+      for (const g of this.grassPlants) if (g.cover > .06 && R.sprites.submergedGrass) {
+        const sway = Math.sin(this.time * .8 + g.phase) * .07 + g.rustle * .18;
+        const s = g.s * (1 + g.cover * .05);
+        R.sprite('under', R.sprites.submergedGrass, g.x, g.y, g.angle + sway, s, s, [1, 1, 1, .18 + g.cover * .48]);
+      }
       // Leaves bob, pennywort and buds sway on their stalks, flowers nod; wind and rain stir them a little more.
       const t = this.time, gust = .8 + look.wave * .45;
       for (const fl of this.floaters) {
@@ -1492,18 +1542,31 @@
   function drawKoi2D(ctx, f, sprite, sprites, x, y, angle, s, amp = .4) {
     const n = BODY.segments, seg = BODY.length / n, spine = previewFish.spine, c = Math.cos(angle), si = Math.sin(angle);
     for (let i = 0; i <= n; i++) { spine[i * 2] = x + c * (BODY.nose - i * seg) * s; spine[i * 2 + 1] = y + si * (BODY.nose - i * seg) * s; }
-    previewFish.amp = amp; previewFish.phase = f.phase || 0;
+    previewFish.amp = amp; previewFish.phase = f.phase || 0; previewFish.palette = f.palette;
     const pose = fishPose(previewFish, s, previewPose), pal = fishPalette(f);
-    const finDef = sprites[pal.kind === 'utsuri' ? 'finMoto' : 'fin'], fin = pal.kind === 'utsuri' ? finDef.canvas : tintedFin(finDef, pal.fin, pal.kind === 'benigoi');
-    for (const [i, spread, size] of [[8, .6, .58], [4, 1, 1]]) {
-      const px = pose[i * 4], py = pose[i * 4 + 1], nx = pose[i * 4 + 2], ny = pose[i * 4 + 3], heading = Math.atan2(-nx, ny), hw = halfWidth(BODY.nose - i * seg, girthOf(f.seed)) * s * .8;
+    const motion = fishMotion(f), finScale = motion.finScale, speed = Number.isFinite(f.v) ? f.v / (BODY.length * s) : .35;
+    for (const [i, pair, size] of [[motion.pelvic, 1, .58], [motion.pectoral || 4, 0, 1]]) {
+      const finName = pal.kind === 'utsuri' ? 'finMoto' : motion.finStyle === 'round' ? 'finRound' : motion.finStyle === 'long' ? 'finLong' : motion.finStyle === 'small' ? 'finSmall' : motion.finStyle === 'pointed' ? 'finPointed' : motion.finStyle === 'dragon' ? 'finDragon' : 'fin';
+      const finDef = sprites[finName] || sprites.fin;
+      const fin = pal.kind === 'utsuri' ? finDef.canvas : tintedFin(finDef, pal.fin, pal.kind === 'benigoi');
+      const px = pose[i * 4], py = pose[i * 4 + 1], nx = pose[i * 4 + 2], ny = pose[i * 4 + 3], heading = Math.atan2(-nx, ny), hw = halfWidth(BODY.nose - i * seg, girthOf(f.seed), pal.shape) * s * .8;
       for (const side of [1, -1]) {
-        ctx.save(); ctx.translate(px + nx * hw * side, py + ny * hw * side); ctx.rotate(heading + side * (Math.PI - spread)); ctx.scale(s * .85 * size / finDef.ppu, side * s * .85 * size / finDef.ppu);
+        const spread = fishFinSpread(f, side, pair, speed);
+        ctx.save(); ctx.translate(px + nx * hw * side, py + ny * hw * side); ctx.rotate(heading + side * (Math.PI - spread)); ctx.scale(s * .85 * size * finScale / finDef.ppu, side * s * .85 * size * finScale / finDef.ppu);
         ctx.globalAlpha = .9; ctx.drawImage(fin, -finDef.px * fin.width, -finDef.py * fin.height); ctx.restore();
       }
     }
     ctx.globalAlpha = 1;
-    root.PondGL.drawStrip2D(ctx, sprite, pose, s, x, y, 1, true);
+    root.PondGL.drawStrip2D(ctx, sprite, pose, s, x, y, 1, motion.tailJoint);
   }
-  root.PondScene = { PondScene, drawKoi2D, lookFor, floatMask, moonPhase };
+  // Reuse the pond's articulated pose for the collection preview, with no WebGL renderer or pond allocation.
+  function drawTurtle2D(ctx, turtle, sprites, x, y, scale) {
+    const R = { sprites, sprite(layer, def, px, py, angle, sx, sy) {
+      if (layer !== 'under' || !def) return;
+      ctx.save(); ctx.translate(px, py); ctx.rotate(angle); ctx.scale(sx / def.ppu, sy / def.ppu);
+      ctx.drawImage(def.canvas, -def.px * def.canvas.width, -def.py * def.canvas.height); ctx.restore();
+    } };
+    Turtle.prototype.draw.call({ ...turtle, x, y, depth: .1, rest: 0, surfaced: 0, look: 0, neck: 1 }, R, 1, 1, scale, { water: [0, 0, 0], shadowDir: [0, 0] });
+  }
+  root.PondScene = { PondScene, drawKoi2D, drawTurtle2D, lookFor, floatMask, moonPhase };
 })(window);

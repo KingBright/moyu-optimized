@@ -66,3 +66,22 @@ test('resize事件合并到一帧，相同布局不重复重置场景，销毁�
   const before=p.raf.size;p.run('requestResize();requestResize();requestResize()');assert.equal(p.raf.size,before+1);
   p.run('disposePage();disposePage()');assert.equal(p.raf.size,0);assert.equal(p.run('appDisposed'),true);
 });
+
+test('乌龟种类配置写入共用存档，新窗口保存可同步且不启动池塘渲染器',()=>{
+  const p=page();p.context.saves=[];
+  p.run("localStorage.setItem=(key,value)=>saves.push(JSON.parse(value));saveTurtles([{id:'test-turtle',variant:3,name:'小黄',size:.75}]);");
+  assert.equal(p.context.saves.length,1);
+  assert.equal(p.context.saves[0].settings.turtleCollection[0].variant,3);
+  assert.equal(p.context.saves[0].settings.turtleCollection[0].name,'小黄');
+  p.run("activePanel='turtles';let turtleRenders=0;renderTurtles=()=>{turtleRenders++;};window.__pondSync(JSON.stringify({rev:rev+1000,fish:simulation.fish,settings:{...settings,turtles:false,turtleCollection:[{id:'test-turtle',variant:2,name:'金喉',size:1.1}]}}));");
+  assert.equal(p.run('settings.turtleCollection[0].variant'),2);assert.equal(p.run('settings.turtles'),false);assert.equal(p.run('turtleRenders'),1);
+  assert.equal(p.counts.renderers,0);assert.equal(p.counts.images,0);
+});
+
+test('独立面板的乌龟预览沿用30fps调度，关闭后停止且切回鱼预览不互相覆盖',()=>{
+  const p=page();p.context.steps=[];
+  p.run("previewTurtle={variant:0};previewCanvas={};dialog.open=true;drawPreview=value=>steps.push(value);ensureFrame();");
+  assert.equal(p.context.steps.length,1);assert.equal(p.raf.size,1);
+  p.run('dialog.close()');const callback=p.raf.values().next().value;p.raf.clear();callback(140);
+  assert.equal(p.raf.size,0);assert.equal(p.run('previewTurtle'),null);assert.equal(p.run('previewFish'),null);
+});

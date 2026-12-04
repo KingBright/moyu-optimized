@@ -255,7 +255,7 @@ namespace BichiPond
             if (json?.StartsWith(PanelRequest) == true)
             {
                 string name = json.Substring(PanelRequest.Length);
-                if (name == "fish" || name == "weather" || name == "settings") MainThread(() => ShowPanel(name));
+                if (name == "fish" || name == "turtles" || name == "weather" || name == "settings") MainThread(() => ShowPanel(name));
                 return;
             }
             string call = "window.__pondSync&&__pondSync(" + PondPage.JsString(json) + ")";

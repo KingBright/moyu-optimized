@@ -7,9 +7,64 @@
     { name: '白写', base: '#efeee5', spot: '#1e2727', fin: '#ecebe3', kind: 'utsuri' },
     { name: '丹顶', base: '#f6f3ea', spot: '#cf3f2b', fin: '#f2f1e9', kind: 'tancho' },
     { name: '墨鲤', base: '#2a3130', spot: '#161c1d', fin: '#444c49', kind: 'karasu' },
-    { name: '纯红', base: '#cb3025', spot: '#cb3025', fin: '#c9382c', kind: 'benigoi' }
+    { name: '纯红', base: '#cb3025', spot: '#cb3025', fin: '#c9382c', kind: 'benigoi' },
+    // Append varieties so palette numbers in existing ponds retain their original appearance.
+    { name: '琉金', base: '#e9792c', spot: '#e15d25', fin: '#ef9952', kind: 'ryukin', species: 'goldfish', shape: 'fantail', scale: .5, pace: .76, note: '圆润短身，宽大的双叶扇尾' },
+    { name: '红白草金', base: '#f2e8d5', spot: '#e3542b', fin: '#f1ba87', kind: 'comet', species: 'goldfish', shape: 'comet', scale: .5, note: '修长身形，轻盈舒展的长尾' },
+    { name: '橙红青鳉', base: '#e8a342', spot: '#dd852c', fin: '#e9ca8b', kind: 'medaka-orange', species: 'medaka', shape: 'medaka', scale: .44, pace: 1.2, note: '小巧纤细，橙金色背脊与透明尾鳍' },
+    { name: '白金青鳉', base: '#cadde0', spot: '#e1edf0', fin: '#cbdfe3', kind: 'medaka-platinum', species: 'medaka', shape: 'medaka', scale: .44, pace: 1.2, note: '银蓝色细身，背上闪着一道柔光' },
+    { name: '蓝礼服孔雀', base: '#adbfc1', spot: '#258fbd', second: '#172e44', fin: '#328dbb', kind: 'guppy-blue', species: 'guppy', shape: 'guppy', scale: .46, pace: 1.08, note: '雄鱼细身，深色后躯，蓝色三角扇尾带细斑' },
+    { name: '红尾孔雀', base: '#c6c3a1', spot: '#dc6234', second: '#3d463a', fin: '#df693d', kind: 'guppy-red', species: 'guppy', shape: 'guppy', scale: .46, pace: 1.08, note: '雄鱼银金色细身，橙黑体斑，红橙色大扇尾' },
+    { name: '红龙', base: '#a83228', spot: '#e45b35', fin: '#c94432', kind: 'dragon-red', species: 'dragon', shape: 'dragon', scale: .68, pace: .9, note: '赤红鳞光，长身大尾，游过荷叶下像一缕火' },
+    { name: '金龙', base: '#b8872c', spot: '#f0c65d', fin: '#d2a846', kind: 'dragon-gold', species: 'dragon', shape: 'dragon', scale: .68, pace: .86, note: '金色鳞片层层叠光，尾鳍舒展' },
+    { name: '银龙', base: '#aebfc1', spot: '#e0eeee', fin: '#b8d2d3', kind: 'dragon-silver', species: 'dragon', shape: 'dragon', scale: .68, pace: .95, note: '银白长身带冷光，鳍尾轻盈透明' }
   ];
+  const FISH_SPECIES = { koi: '锦鲤', goldfish: '金鱼', medaka: '青鳉', guppy: '孔雀鱼', dragon: '龙鱼' };
+  const INITIAL_PALETTE_COUNT = PALETTES.filter(p => !p.species).length;
   const fishPalette = f => PALETTES[f.palette] || PALETTES[0];
+  // A person's size setting remains .45..1; species scale also drives swimming and collision clearance.
+  const fishSize = f => f.size * (fishPalette(f).scale || 1);
+  // Illustrative body/caudal-fin swimming profiles, in the shared nose-to-tail design coordinates.
+  // The deep-bodied fantail keeps its trunk stiff; slender fish carry a progressive wave aft.
+  const FISH_MOTION = {
+    // speedMul/turnGain/response describe the swimming character; rigid/start keep the head still
+    // while moving the wave toward the tail. ampGain controls how much the caudal beat grows under effort.
+    koi: { rigid: 5, bend: .17, start: .27, envelope: 2, amplitude: 6.4, wave: 4.6, baseHz: .22, speedHz: 2, effortHz: .35, maxHz: 4, previewHz: 1.1, tailJoint: 11, pelvic: 8, finScale: 1, finStyle: 'koi', speedMul: 1, turnGain: 2, maxTurn: 1.3, response: 4, ampFloor: .08, ampGain: .82, turnAmp: .28 },
+    fantail: { rigid: 8, bend: .11, start: .5, envelope: 1.55, amplitude: 7.1, wave: 3.2, baseHz: .24, speedHz: 1.55, effortHz: .35, maxHz: 3.7, previewHz: 1.05, tailJoint: 8, pelvic: 7, finScale: 1, finStyle: 'round', speedMul: .64, turnGain: 1.45, maxTurn: 1, response: 3.2, ampFloor: .06, ampGain: .92, turnAmp: .22 },
+    comet: { rigid: 5, bend: .16, start: .3, envelope: 2.1, amplitude: 6.8, wave: 4.4, baseHz: .28, speedHz: 2.35, effortHz: .42, maxHz: 4.8, previewHz: 1.25, tailJoint: 9, pelvic: 8, finScale: .9, finStyle: 'long', speedMul: 1.08, turnGain: 2.35, maxTurn: 1.7, response: 4.5, ampFloor: .09, ampGain: .9, turnAmp: .3 },
+    medaka: { rigid: 6, bend: .13, start: .48, envelope: 2.35, amplitude: 3.5, wave: 5.6, baseHz: .62, speedHz: 3.3, effortHz: .7, maxHz: 6.8, previewHz: 2, tailJoint: 11, pelvic: 8, finScale: .38, finStyle: 'small', speedMul: 1.18, turnGain: 3.4, maxTurn: 2.2, response: 5.4, ampFloor: .1, ampGain: .58, turnAmp: .22 },
+    guppy: { rigid: 6, bend: .1, start: .54, envelope: 1.75, amplitude: 3.1, wave: 4.6, baseHz: .58, speedHz: 3.1, effortHz: .62, maxHz: 6.2, previewHz: 1.8, tailJoint: 7, pelvic: 6, finScale: .36, finStyle: 'pointed', speedMul: 1.32, turnGain: 3.8, maxTurn: 2.8, response: 6, ampFloor: .12, ampGain: .58, turnAmp: .25 },
+    dragon: { rigid: 8, bend: .055, start: .56, envelope: 1.7, amplitude: 2.35, wave: 2.8, baseHz: .18, speedHz: 1.35, effortHz: .22, maxHz: 2.7, previewHz: .82, tailJoint: 9, pelvic: 7, finScale: .82, finStyle: 'dragon', speedMul: .72, turnGain: 1.25, maxTurn: .9, response: 2.8, ampFloor: .045, ampGain: .52, turnAmp: .12 }
+  };
+  const fishMotion = f => FISH_MOTION[fishPalette(f).shape] || FISH_MOTION.koi;
+  function fishFinSpread(f, side, pair, bodySpeed) {
+    const thrust = clamp(f.thrust || 0, 0, 1), turn = clamp(f.turn || 0, -3, 3);
+    // Slow sculling holds position; at speed the fins trail along the body. The inner fin brakes a turn.
+    const fan = 1 - thrust, spread = 1.06 - .56 * clamp(bodySpeed / 1.3, 0, 1);
+    const stroke = Math.sin((f.phase || 0) * .7 + side * .35 - pair * .8) * .1 * fan;
+    return clamp(spread + stroke + side * turn * (pair ? .07 : .16), .3, 1.55) * (pair ? .55 : .95);
+  }
+  const TURTLE_SPECIES = [
+    { id: 'red-ear', name: '红耳龟', note: '橄榄绿椭圆背甲，眼后有横向红斑', shell: '#414c2d', light: '#849056', seam: '#29301d', line: '#b1ad65', skin: '#424e35', stripe: '#cec58a', ear: '#bd432f', shellWidth: .9, shellRear: .06, serration: .33, pattern: 'slider', headWidth: 1, headLength: .95, tailLength: 7.5 },
+    { id: 'reeves', name: '中华草龟', note: '深褐色长背甲、三条纵棱，灰黑头颈带浅黄细纹', shell: '#3f3627', light: '#78674c', seam: '#29251e', line: '#948369', skin: '#474b40', stripe: '#c0b78b', ear: null, shellWidth: .8, shellRear: .015, serration: .08, keels: 3, headWidth: 1.08, headLength: .88, tailLength: 10.5 },
+    { id: 'yellow-throat', name: '黄喉拟水龟', note: '黄褐背甲，灰色头顶，眼后乳黄色条纹', shell: '#827043', light: '#b2a074', seam: '#574c35', line: '#bcac7b', skin: '#76796a', stripe: '#e0d6ab', ear: null, shellWidth: .86, shellRear: .035, serration: .06, headWidth: .94, headLength: 1, tailLength: 7 },
+    { id: 'yellow-belly', name: '黄腹滑龟', note: '深橄榄色背甲带黄纹，眼后是宽的竖向黄斑', shell: '#39452e', light: '#75814b', seam: '#252e20', line: '#c4b862', skin: '#3b4832', stripe: '#d9cd80', ear: '#d5c66e', shellWidth: .94, shellRear: .075, serration: .46, pattern: 'slider', headWidth: 1.02, headLength: .94, tailLength: 7.5 }
+  ];
+  const TURTLE_SIZE = { min: .6, max: 1.2, initial: .9, limit: 8 };
+  const DEFAULT_TURTLES = [
+    { id: 'turtle-1', variant: 0, name: '小荷', size: TURTLE_SIZE.initial },
+    { id: 'turtle-2', variant: 1, name: '慢慢', size: TURTLE_SIZE.initial }
+  ];
+  function sanitizeTurtles(value) {
+    if (!Array.isArray(value)) return DEFAULT_TURTLES.map(t => ({ ...t }));
+    const ids = new Set();
+    return value.slice(0, TURTLE_SIZE.limit).filter(t => t && Number.isInteger(t.variant) && t.variant >= 0 && t.variant < TURTLE_SPECIES.length).map((t, i) => {
+      let id = typeof t.id === 'string' && t.id ? t.id.slice(0, 80) : `turtle-${i + 1}`;
+      while (ids.has(id)) id += `-${i}`;
+      ids.add(id);
+      return { id, variant: t.variant, name: typeof t.name === 'string' ? t.name.trim().slice(0, 12) || TURTLE_SPECIES[t.variant].name : TURTLE_SPECIES[t.variant].name, size: clamp(Number(t.size) || TURTLE_SIZE.initial, TURTLE_SIZE.min, TURTLE_SIZE.max) };
+    });
+  }
   // Fish body in local units: nose at +34, tail tip at -58; sprites span x -60..36, y -14..14.
   const BODY = { nose: 34, tail: -58, length: 92, segments: 16, rigid: 5, left: -60, width: 96, half: 14 };
   // Bank-slide trials, shared by every koi instead of rebuilt per frame.
@@ -234,7 +289,8 @@
     const names = ['锦时','小满','丹朱','听雨','白露','金盏','青禾','望舒','知秋','浮玉','映月','点绛','云游','春水','琥珀','松墨','桃夭','长安','涟漪','拾光','朝露','小暑','如意','团团'];
     const size = Math.min(KOI_SIZE.max, .62 + random() * .4);
     // baseSize is the fish as it was made; the body grows from there with everything it eats.
-    return { id: `koi-${Date.now()}-${index}`, name: names[index % names.length], palette: index % PALETTES.length, temper: TEMPERS[index % TEMPERS.length], size, baseSize: size, growthBase: 0, born: Date.now(), seed: Math.floor(random()*100000), eaten: 0, x: .17 + random()*.66, y: .18+random()*.62, angle: random()*TAU, phase: random()*10, speed: .85+random()*.3, target: null };
+    // The starter pond keeps its familiar koi; other species are chosen in the collection panel.
+    return { id: `koi-${Date.now()}-${index}`, name: names[index % names.length], palette: index % INITIAL_PALETTE_COUNT, temper: TEMPERS[index % TEMPERS.length], size, baseSize: size, growthBase: 0, born: Date.now(), seed: Math.floor(random()*100000), eaten: 0, x: .17 + random()*.66, y: .18+random()*.62, angle: random()*TAU, phase: random()*10, speed: .85+random()*.3, target: null };
   }
   // Runtime-only swimming state; never persisted.
   function wake(f, random) {
@@ -242,7 +298,7 @@
     f.v = 0; f.turn = 0; f.thrust = 0; f.amp = .25; f.beating = false; f.idle = 0;
     f.depth = .25 + random() * .55; f.depthGoal = f.depth;
     f.goal = null; f.goalTime = 0; f.rest = 0; f.flee = 0; f.fleeAngle = 0;
-    f.cruise = (.3 + random() * .22) * clamp(Number(f.speed) || 1, .5, 1.5);
+    f.cruise = (.3 + random() * .22) * clamp(Number(f.speed) || 1, .5, 1.5) * (fishPalette(f).pace || 1);
     // Old koi keep to a gentler pace.
     const age = koiAge(f);
     if (age && age.stage === 'old') f.cruise *= .92;
@@ -256,7 +312,7 @@
   }
   // Head-led chain: the front of the body is rigid, the rest follows the path the head swam.
   function updateSpine(f, s, w, h) {
-    const rigid = BODY.rigid;
+    const motion = fishMotion(f), rigid = motion.rigid;
     const n = BODY.segments, seg = BODY.length / n * s, x = f.x * w, y = f.y * h, c = Math.cos(f.angle), si = Math.sin(f.angle);
     const nx = x + c * BODY.nose * s, ny = y + si * BODY.nose * s;
     let p = f.spine;
@@ -271,21 +327,27 @@
     for (let i = 0; i <= rigid; i++) { p[i*2] = nx - c * seg * i; p[i*2+1] = ny - si * seg * i; }
     let prev = f.angle;
     for (let i = rigid + 1; i <= n; i++) {
-      const px = p[(i-1)*2], py = p[(i-1)*2+1], lim = .1 + .16 * i / n;
+      const px = p[(i-1)*2], py = p[(i-1)*2+1], lim = .08 + motion.bend * i / n;
       const a = prev + clamp(wrap(Math.atan2(py - p[i*2+1], px - p[i*2]) - prev), -lim, lim);
       p[i*2] = px - Math.cos(a) * seg; p[i*2+1] = py - Math.sin(a) * seg; prev = a;
     }
   }
   // Spine points with the travelling tail-beat wave; out holds x, y, normalX, normalY per point.
   function fishPose(f, s, out = new Float32Array((BODY.segments + 1) * 4)) {
-    const n = BODY.segments, p = f.spine, amp = (f.amp || 0) * 6.4 * s;
-    // The spine already follows the path the head swam (see updateSpine), so a turn bends the body on its
-    // own; only the travelling tail-beat is added here.
-    for (let i = 0; i <= n; i++) {
-      const a = Math.max(0, i - 1), b = Math.min(n, i + 1);
-      let tx = p[a*2] - p[b*2], ty = p[a*2+1] - p[b*2+1]; const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
-      const u = i / n, env = .05 + .95 * Math.pow(Math.max(0, (u - .2) / .8), 1.5), lat = amp * env * Math.sin(f.phase - u * 5.4);
-      out[i*4] = p[i*2] - ty * lat; out[i*4+1] = p[i*2+1] + tx * lat;
+    const n = BODY.segments, p = f.spine, motion = fishMotion(f), amp = (f.amp || 0) * motion.amplitude * s, seg = BODY.length / n * s;
+    // Keep the mouth anchored. Turn each segment by the wave's local slope, then reconstruct a chain
+    // of fixed-length links: sideways offsets alone stretched the fish and made its snout wag.
+    out[0] = p[0]; out[1] = p[1];
+    let previousWave = 0;
+    for (let i = 1; i <= n; i++) {
+      const u = i / n, progress = Math.max(0, (u - motion.start) / (1 - motion.start));
+      const wave = amp * Math.pow(progress, motion.envelope) * Math.sin((f.phase || 0) - u * motion.wave);
+      let tx = p[i*2] - p[i*2-2], ty = p[i*2+1] - p[i*2-1];
+      const length = Math.hypot(tx, ty) || 1; tx /= length; ty /= length;
+      const slope = (wave - previousWave) / (seg || 1), norm = 1 / Math.sqrt(1 + slope * slope);
+      out[i*4] = out[i*4-4] + (tx - ty * slope) * norm * seg;
+      out[i*4+1] = out[i*4-3] + (ty + tx * slope) * norm * seg;
+      previousWave = wave;
     }
     for (let i = 0; i <= n; i++) {
       const a = Math.max(0, i - 1), b = Math.min(n, i + 1);
@@ -315,16 +377,16 @@
       }
       return cached.distance>=margin-1e-6;
     }
-    fishMargin(f) { return (Math.abs(BODY.tail)+BODY.half+7)*f.size*this.scale+5; }
+    fishMargin(f) { return (Math.abs(BODY.tail)+BODY.half+7)*fishSize(f)*this.scale+5; }
     feedingMargin() {
       // Leave room for at least one koi to line up its mouth and turn around a pellet.
       let margin=Infinity;
-      for(const f of this.fish){const s=f.size*this.scale; margin=Math.min(margin,this.fishMargin(f)+BODY.nose*s*.4+8);}
+      for(const f of this.fish){const s=fishSize(f)*this.scale; margin=Math.min(margin,this.fishMargin(f)+BODY.nose*s*.4+8);}
       return Number.isFinite(margin)?Math.max(4,margin):4;
     }
     confineFish(f) {
       if(!this.habitat)return;
-      const L=BODY.length*f.size*this.scale;
+      const L=BODY.length*fishSize(f)*this.scale;
       // A pellet right by the shore is worth leaning over the water line for; without that, a koi could
       // never quite reach food dropped near the bank — she pressed in, got pushed back, pressed in again,
       // and looked stuck. Away from food she keeps her usual clearance.
@@ -366,7 +428,7 @@
       for (const f of this.fish) {
         wake(f, this.random);
         f.depthGoal = .86 + this.random() * .12;
-        f.v = Math.max(f.v, BODY.length * f.size * this.scale * .3);
+        f.v = Math.max(f.v, BODY.length * fishSize(f) * this.scale * .3);
         f.rest = 0;
       }
     }
@@ -401,7 +463,7 @@
         f.flee=(.45+(1-d/radius)*.7)*sc;
         f.fleeAngle=Math.atan2(dy,dx)+(this.random()-.5)*.9;
         f.beating=true;
-        f.v=Math.max(f.v,BODY.length*f.size*this.scale*.6*sc);
+        f.v=Math.max(f.v,BODY.length*fishSize(f)*this.scale*.6*sc);
         f.depthGoal=Math.min(.95,f.depth+.35*sc);
       }
     }
@@ -479,7 +541,7 @@
       return this.fish.find(o=>o.id===best)||null;
     }
     swim(f,dt,neighbours=this.fish) {
-      const w=this.width,h=this.height,s=f.size*this.scale,L=BODY.length*s,random=this.random;
+      const w=this.width,h=this.height,s=fishSize(f)*this.scale,L=BODY.length*s,random=this.random,motion=fishMotion(f);
       let x=f.x*w,y=f.y*h;const cos=Math.cos(f.angle),sin=Math.sin(f.angle),mx=x+cos*BODY.nose*s,my=y+sin*BODY.nose*s;
       let food=null,fd=Infinity;const reach=Math.max(w,h)*f.appetite;
       // A pellet lying closer to the bank than her mouth can reach is not food yet: it is still drifting
@@ -489,7 +551,7 @@
       // Anything unreachable by the bank is dropped for a moment after she bumps into it.
       f.foodCooldown=Math.max(0,(f.foodCooldown||0)-dt);
       if(f.foodCooldown>0)food=null;
-      let gx,gy,want,turnGain=2,maxTurn=1.3,sepW=2.4,boundW=3;
+      let gx,gy,want,turnGain=motion.turnGain,maxTurn=motion.maxTurn,sepW=2.4,boundW=3;
       f.flee=Math.max(0,f.flee-dt);
       // Startle: a quick C-turn away, then a dash. The turn stays snappy; only the sprint is capped, so the
       // pond reads calmer without the fish looking sluggish.
@@ -510,14 +572,14 @@
         f.rest=Math.max(0,f.rest-dt);if(f.rest<=0&&random()<dt*.02)f.rest=2+random()*4;
         // Easing into and out of a rest, instead of the target speed jumping when the timer runs out.
         f.idle+=((f.rest>0?1:0)-f.idle)*Math.min(1,dt*1.4);
-        want=f.cruise*L*(1-.88*f.idle);
+        want=f.cruise*L*motion.speedMul*(1-.88*f.idle);
         if(random()<dt*.015)f.depthGoal=.15+random()*.75;
       }
       // Neighbours: keep personal space, sidestep head-on meetings, loosely match heading.
       let sx=0,sy=0,ax=0,ay=0,cx=0,cy=0,companions=0;
       for(const o of neighbours){
         if(o===f)continue;const ox=o.x*w-x,oy=o.y*h-y,d=Math.hypot(ox,oy);if(d<1e-6)continue;
-        const R=(L+BODY.length*o.size*this.scale)*.52,near=1-Math.min(1,Math.abs(o.depth-f.depth)*1.6);
+        const R=(L+BODY.length*fishSize(o)*this.scale)*.52,near=1-Math.min(1,Math.abs(o.depth-f.depth)*1.6);
         if(d<R){const k=(1-d/R)**2*near;sx-=ox/d*k;sy-=oy/d*k;}
         if((ox*cos+oy*sin)/d>.8&&d<L*1.6&&near>.3){const side=(oy*cos-ox*sin)>0?-1:1,k=.35*(1-d/(L*1.6));sx-=sin*side*k;sy+=cos*side*k;}
         if(!food&&d<L*2.5){ax+=Math.cos(o.angle);ay+=Math.sin(o.angle);}
@@ -570,7 +632,7 @@
       const sepMul=f.company<0?1.35:f.company>0?.8:1;
       let desired=Math.atan2(gy+sy*sepW*sepMul+ay*.15+by*boundW,gx+sx*sepW*sepMul+ax*.15+bx*boundW);
       if(bank)desired=wrap(desired+wrap(bankAngle-desired)*bankUrgency);
-      const response=f.flee>0?14:4+bankUrgency*10;
+      const response=f.flee>0?14:motion.response+bankUrgency*10;
       f.turn+=(clamp(wrap(desired-f.angle)*turnGain,-maxTurn,maxTurn)-f.turn)*(1-Math.exp(-dt*response));
       f.angle=wrap(f.angle+f.turn*dt);
       // Thrust follows how much speed is still missing, so the tailbeat swells and fades with the effort
@@ -585,9 +647,11 @@
       // Strokes per second follow the distance covered, not just the effort: a koi ambling at a third of a
       // body length per second beats about once, and one sprinting beats three or four times. Tying the rate
       // to thrust alone made the tail churn while the body barely moved.
-      f.phase=(f.phase+dt*TAU*(.35+f.thrust*.5+bl*2.2+Math.abs(f.turn)*.45))%(TAU*1000);
+      const strokeHz=clamp(motion.baseHz+bl*motion.speedHz+f.thrust*motion.effortHz+Math.abs(f.turn)*.16,motion.baseHz,motion.maxHz);
+      f.phase=(f.phase+dt*TAU*strokeHz)%(TAU*1000);
       // The tail sweeps wider through a turn, and the amplitude settles a little quicker than before.
-      f.amp+=((.14+.86*f.thrust*Math.min(1,.5+bl*.6)+Math.min(.4,Math.abs(f.turn)*.25))-f.amp)*Math.min(1,dt*4);
+      const strokeAmp=motion.ampFloor+motion.ampGain*f.thrust*Math.min(1,.5+bl*.55)+Math.min(motion.turnAmp,Math.abs(f.turn)*.16);
+      f.amp+=(strokeAmp-f.amp)*(1-Math.exp(-dt*5));
       x+=Math.cos(f.angle)*f.v*dt;y+=Math.sin(f.angle)*f.v*dt;
       if(this.habitat&&!this.isWater(x,y,this.fishMargin(f))){
         const oldX=f.x*w,oldY=f.y*h,edge=this.habitat.sample(oldX,oldY,this.edgeSample),margin=this.fishMargin(f);
@@ -628,7 +692,7 @@
     if(!data||!Array.isArray(data.fish)||!data.fish.length) return null;
     const fish=data.fish.slice(0,60).filter(f=>f&&typeof f.name==='string').map((f,i)=>{
       const defaults=createFish(i,randomSeed(i+8));
-      return {...defaults,id:typeof f.id==='string'?f.id.slice(0,80):defaults.id,name:f.name.trim().slice(0,12)||defaults.name,palette:Number.isInteger(f.palette)?clamp(f.palette,0,PALETTES.length-1):0,temper:TEMPERS.includes(f.temper)?f.temper:defaults.temper,size:clamp(Number(f.size)||.8,KOI_SIZE.min,KOI_SIZE.max),baseSize:clamp(Number(f.baseSize)||Number(f.size)||defaults.size,KOI_SIZE.min,KOI_SIZE.max),born:Number.isFinite(f.born)?f.born:null,lastMeal:Number.isFinite(f.lastMeal)?f.lastMeal:null,friend:typeof f.friend==='string'?f.friend:null,seed:Number.isFinite(f.seed)?f.seed:defaults.seed,eaten:clamp(Math.floor(Number(f.eaten)||0),0,9999999),growthBase:clamp(Math.floor(Number(f.growthBase)||0),0,9999999),marks:Array.isArray(f.marks)?f.marks.slice(0,400).filter(m=>m&&Number.isFinite(m.x)&&Number.isFinite(m.y)&&Number.isFinite(m.r)&&/^#[0-9a-f]{6}$/i.test(m.color)).map(m=>({x:clamp(m.x,-32,32),y:clamp(m.y,-16,16),r:clamp(m.r,1,8),color:m.color})):[]};
+      return {...defaults,id:typeof f.id==='string'?f.id.slice(0,80):defaults.id,name:f.name.trim().slice(0,12)||defaults.name,palette:Number.isInteger(f.palette)&&f.palette>=0&&f.palette<PALETTES.length?f.palette:0,temper:TEMPERS.includes(f.temper)?f.temper:defaults.temper,size:clamp(Number(f.size)||.8,KOI_SIZE.min,KOI_SIZE.max),baseSize:clamp(Number(f.baseSize)||Number(f.size)||defaults.size,KOI_SIZE.min,KOI_SIZE.max),born:Number.isFinite(f.born)?f.born:null,lastMeal:Number.isFinite(f.lastMeal)?f.lastMeal:null,friend:typeof f.friend==='string'?f.friend:null,seed:Number.isFinite(f.seed)?f.seed:defaults.seed,eaten:clamp(Math.floor(Number(f.eaten)||0),0,9999999),growthBase:clamp(Math.floor(Number(f.growthBase)||0),0,9999999),marks:Array.isArray(f.marks)?f.marks.slice(0,400).filter(m=>m&&Number.isFinite(m.x)&&Number.isFinite(m.y)&&Number.isFinite(m.r)&&/^#[0-9a-f]{6}$/i.test(m.color)).map(m=>({x:clamp(m.x,-32,32),y:clamp(m.y,-16,16),r:clamp(m.r,1,8),color:m.color})):[]};
     });
     return fish.length?{fish,settings:data.settings&&typeof data.settings==='object'?data.settings:{},daily:data.daily}:null;
   }
@@ -649,7 +713,7 @@
   // fish is clamped to, so a fish made in the panel never comes back a different size.
   // Sprite width is BODY.width = 96, so size 1 is 96px long at pond scale 1: the max is the 96px upper bound.
   const KOI_SIZE = { min: .45, max: 1, initial: 1 };
-  const api={PALETTES,KOI_SIZE,TEMPERS,TEMPER_TRAITS,koiAge,fishPalette,BODY,POND_MAP,POND_MAPS,SEASONS,MAP_GUIDE,DESIGN_SPACE,validatePondMaps,PondHabitat,randomSeed,weatherFromCode,seasonFromMonth,clamp,wrap,createFish,updateSpine,fishPose,PondSimulation,sanitizeSave};
+  const api={PALETTES,FISH_SPECIES,FISH_MOTION,fishMotion,fishFinSpread,TURTLE_SPECIES,TURTLE_SIZE,DEFAULT_TURTLES,sanitizeTurtles,KOI_SIZE,TEMPERS,TEMPER_TRAITS,koiAge,fishPalette,fishSize,BODY,POND_MAP,POND_MAPS,SEASONS,MAP_GUIDE,DESIGN_SPACE,validatePondMaps,PondHabitat,randomSeed,weatherFromCode,seasonFromMonth,clamp,wrap,createFish,updateSpine,fishPose,PondSimulation,sanitizeSave};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.PondCore=api;
 })(typeof window!=='undefined'?window:globalThis);

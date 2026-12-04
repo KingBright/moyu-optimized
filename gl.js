@@ -880,7 +880,7 @@ void main(){
 
   // Draw a koi sprite along a posed spine with Canvas 2D, one slice per segment.
   function drawStrip2D(ctx, img, pose, s, cx, cy, k, joinedTail = false) {
-    const n = BODY.segments, tailJoint = joinedTail ? 11 : n, hh = BODY.half * s * k, ppu = img.width / BODY.width;
+    const n = BODY.segments, tailJoint = typeof joinedTail === 'number' ? Math.max(1, Math.min(n, joinedTail)) : joinedTail ? 11 : n, hh = BODY.half * s * k, ppu = img.width / BODY.width;
     for (let i = 0; i < tailJoint; i++) {
       const ax = cx + (pose[i * 4] - cx) * k, ay = cy + (pose[i * 4 + 1] - cy) * k, bx = cx + (pose[i * 4 + 4] - cx) * k, by = cy + (pose[i * 4 + 5] - cy) * k;
       const len = Math.hypot(bx - ax, by - ay), sx = (BODY.nose - (i + 1) * SEG_UNITS - BODY.left) * ppu, head = i === 0 ? 2 : 0;
