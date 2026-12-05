@@ -32,7 +32,7 @@
   // A small lotus patch in the lower-left water, following the plant's annual cycle.
   // Sprite, offset from the patch, size, rotation. All artwork is cached in the sprite atlas.
   const LOTUS_PLANTS = {
-    spring: [['lotusLeaf',-52,10,.54,-.4],['lotusLeaf',0,28,.7,.35],['lotusLeaf',45,-9,.46,-.9],['lotusLeaf',-10,-25,.35,.8]],
+    spring: [['lotusLeaf',-52,10,.54,-.4],['lotusLeaf',0,28,.7,.35],['lotusLeaf',45,-9,.46,-.9],['lotusLeaf',-10,-25,.35,.8],['lotusBud',-15,-8,.62,-.12]],
     summer: [['lotusLeaf',-65,13,.9,-.4],['lotusLeaf',4,35,1,.35],['lotusLeaf',65,7,.88,-.8],['lotusLeaf',4,-29,.82,.8],['lotusLeaf',-41,-32,.65,-1],['lotusFlower',-13,18,.82,.12],['lotusBud',58,-4,.75,.3]],
     autumn: [['lotusYellowLeaf',-57,17,.9,-.4],['lotusYellowLeaf',13,33,.88,.35],['lotusDryLeaf',60,4,.7,-.8],['lotusPod',-15,-4,.86,-.14],['lotusPod',47,-19,.64,.25]],
     winter: [['lotusDryLeaf',-53,25,.7,-.4],['lotusDryLeaf',32,32,.54,.4],['lotusStem',-22,25,.95,-.1],['lotusStem',55,22,.73,.2],['lotusDryPod',-24,7,.74,-.22],['lotusDryPod',35,9,.62,.18]]
@@ -55,7 +55,7 @@
   const SEASONAL_FROGS = { spring: 0, summer: 0, autumn: 0, winter: 0 };
   function floaterDefinitions(season) {
     const drifters = root.POND_DRIFTERS?.[season] || [];
-    return (seasonalFloaters[season] || FLOATERS).filter(f => f[3] !== 'f' || f[2] > 25 || !drifters.some(d => Math.hypot(d.ix-f[0],d.iy-f[1]) < Math.max(d.w,d.h)));
+    return (root.PondCalendar?.ready?seasonalFloaters.autumn:(seasonalFloaters[season] || FLOATERS)).filter(f => f[3] !== 'f' || f[2] > 25 || !drifters.some(d => Math.hypot(d.ix-f[0],d.iy-f[1]) < Math.max(d.w,d.h)));
   }
   // Flowers, buds and petals have pointed tips, so their ellipses are grown a little to take the tips in.
   const grow = f => f[3] === 'f' || f[3] === 'b' ? 1.1 : f[3] === 'l' ? 1.02 : 1;
@@ -128,8 +128,8 @@
   // cloudCover: share of the pond under drifting cloud shadow (1 = overcast); cloudShade: how much a cloud's shadow dims.
   // Caustics, glints, fish highlights and crisp shadows belong to sunlit water only; the renderer takes them away under cloud.
   const LOOKS = {
-    sunny: { sunK: 1, bright: 1.02, sat: .85, tint: [1.02, 1, .96], caustic: .26, causticTint: [1, .97, .84], glint: 1, glintColor: [1, .96, .84], sky: [.86, .93, .94], skyK: .025, cloudCover: 0, cloudShade: 0, wave: .6, refract: 14, ripple: 9, shade: .12, shadow: .8, vignette: .32, water: [.34, .47, .4], moon: 0, mist: 0 },
-    cloudy: { sunK: .95, bright: .98, sat: .77, tint: [1, 1, 1.01], caustic: .22, causticTint: [1, .97, .88], glint: .8, glintColor: [1, .96, .86], sky: [.82, .87, .88], skyK: .05, cloudCover: .56, cloudShade: .46, wave: .7, refract: 14, ripple: 9, shade: .26, shadow: .78, vignette: .55, water: [.35, .46, .42], moon: 0, mist: 0 },
+    sunny: { sunK: 1, bright: 1.02, sat: .85, tint: [1.02, 1, .96], caustic: .18, causticTint: [1, .97, .84], glint: .70, glintColor: [1, .96, .84], sky: [.86, .93, .94], skyK: .025, cloudCover: 0, cloudShade: 0, wave: .6, refract: 14, ripple: 9, shade: .085, shadow: .8, vignette: .26, water: [.34, .47, .4], moon: 0, mist: 0 },
+    cloudy: { sunK: .95, bright: .98, sat: .77, tint: [1, 1, 1.01], caustic: .16, causticTint: [1, .97, .88], glint: .60, glintColor: [1, .96, .86], sky: [.82, .87, .88], skyK: .05, cloudCover: .56, cloudShade: .46, wave: .7, refract: 14, ripple: 9, shade: .26, shadow: .78, vignette: .55, water: [.35, .46, .42], moon: 0, mist: 0 },
     rain: { sunK: .4, bright: .76, sat: .56, tint: [.93, .98, 1.04], caustic: .035, causticTint: [.9, .95, 1], glint: .12, glintColor: [.9, .95, 1], sky: [.68, .74, .78], skyK: .13, cloudCover: 1, cloudShade: .08, wave: 1, refract: 15, ripple: 10, shade: .3, shadow: .5, vignette: .65, water: [.3, .39, .38], moon: 0, mist: .1 },
     snow: { sunK: .55, bright: .94, sat: .56, tint: [.99, 1.02, 1.07], caustic: .06, causticTint: [.95, .98, 1], glint: .28, glintColor: [.95, .98, 1], sky: [.9, .93, .96], skyK: .11, cloudCover: .75, cloudShade: .2, wave: .42, refract: 13, ripple: 8, shade: .22, shadow: .5, vignette: .5, water: [.4, .48, .48], moon: 0, mist: .04 }
   };
@@ -614,7 +614,6 @@
       this.frogHomes = []; this.frogHomeDefs = []; this.frogSpots = []; this.frogCount = 0; this.activeFrogs = [];
       this.petals = []; this.flies = []; this.lures = []; this.rain = []; this.snow = []; this.splashes = []; this.motes = []; this.wakes = new Map();
       this.lotusPlants = []; this.plantRipples = []; this.waterRipples = [];
-      this.grassPlants = [];
       this.lotusBuds = []; this.bloomStart = 0; this.lanterns = []; this.sparkles = [];
       this.setSeason('spring');
       // Lightning in a downpour; each flash asks the app for the thunder that follows it.
@@ -641,7 +640,7 @@
       this.turtleCollection = collection;
     }
     setSeason(season) {
-      this.season=season in POND_MAPS?season:'spring';this.map=POND_MAPS[this.season];
+      this.season=season in POND_MAPS?season:'spring';this.map=root.PondCalendar?.ready?POND_MAPS.autumn:POND_MAPS[this.season];
       this.insects = SEASONAL_INSECTS[this.season];
       this.activeButterflies = this.butterflies.filter(b => this.insects.butterflies.includes(b.species));
       this.activeDragonflies = this.dragonflies.filter(d => this.insects.dragonflies.includes(d.species));
@@ -655,7 +654,7 @@
       const rnd=this.rnd,rank=f=>({r:0,l:1,f:f[2]>25?4:2,b:3})[f[3]];
       this.drifters = driftDefs.map(d => ({ ...d, x: 0, y: 0, a: 0, vx: 0, vy: 0, flow: rnd() * TAU, aim: rnd() * TAU, turnIn: 5 + rnd() * 9, speed: 2.8 + rnd() * 2.8, spin: (rnd() - .5) * .12, phase: rnd() * TAU, visible: false }));
       this.floaters=this.floaterDefs.map(f=>({f,p:[rnd()*TAU,rnd()*TAU,rnd()*TAU,rnd()*TAU],sp:.8+rnd()*.4,seed:rnd(),snow:1,ja:0,jv:0,ox:0,oy:0,vx:0,vy:0,dx:0,dy:0})).sort((a,b)=>rank(a.f)-rank(b.f)||b.f[2]-a.f[2]);
-      this.crabHomeDefs=this.season==='spring'?CRAB_HOMES:this.floaterDefs.filter(f=>f[3]==='r').map(([x,y,rx,,ry])=>[x,y,rx*.6,ry*.6]);
+      this.crabHomeDefs=this.season==='spring'&&!root.PondCalendar?.ready?CRAB_HOMES:this.floaterDefs.filter(f=>f[3]==='r').map(([x,y,rx,,ry])=>[x,y,rx*.6,ry*.6]);
       for(const c of this.crabs){c.homes=this.crabHomeDefs;c.home=0;c.state='hidden';c.alpha=0;c.timer=1+rnd()*5;}
       this.frogCount=SEASONAL_FROGS[this.season]||0;
       this.activeFrogs=this.frogs.slice(0,this.frogCount);
@@ -993,7 +992,7 @@
       this.plantRipples.length = 0;
       // Keep the patch in the lower-left of the water regardless of the bed's on-screen scale.
       // Tests draw the bed 1:1, the page may shrink a 4K image to a fraction of that size.
-      const probe = R.imageToScreen(1000, 1000), map = POND_MAPS[this.season];
+      const probe = R.imageToScreen(1000, 1000), map = this.map;
       const scale = Math.min(probe[0] / 1000, probe[1] / 1000);
       const [ix, iy] = scale < .5
         ? R.imageToScreen(map.width * .234, map.height * .625)
@@ -1003,11 +1002,6 @@
         const [x,y]=this.sim.habitat.project(ix+dx*this.scale,iy+dy*this.scale,r+motionMargin);
         return {sprite,x,y,s,angle,phase:i*2.17,r,leaf,motionMargin,rootOffset:sprite==='lotusFlower'?30*s:0,water:leaf?.35:0,pool:leaf?.35:0,ox:0,oy:0,vx:0,vy:0,ja:0,jv:0,bend:0,bv:0};
       });
-      const grassOffsets = [[-116,50,.58,-.14],[-98,30,.46,.02],[-82,68,.82,.1],[-62,45,.7,-.08],[-45,76,.55,.18],[-24,55,.62,-.18],[-4,82,.76,.04],[18,55,.66,.12],[36,76,.84,-.12],[58,44,.56,.2],[76,66,.72,-.04],[101,35,.5,.1],[118,58,.62,-.16]];
-      this.grassPlants = grassOffsets.map(([dx,dy,s,a],i)=>{
-        const size=s*this.scale, at=this.sim.habitat.project(ix+dx*this.scale,iy+dy*this.scale,22*this.scale);
-        return at ? {x:at[0],y:at[1],s:size,angle:a,phase:i*1.7,rustle:0,cover:0,hit:0} : null;
-      }).filter(Boolean);
       for(const p of this.lotusPlants){
         if(p.sprite==='lotusFlower'||p.sprite==='lotusLeaf')this.spots.push([p.x,p.y]);
         if(p.sprite==='lotusBud')this.buds.push([p.x,p.y-15*p.s]);
@@ -1103,7 +1097,6 @@
       }
       this.syncTurtles(settings.turtleCollection);
       if (settings.turtles) for (const t of this.turtles) t.update(dt, w, h, scale, this);
-      this.updateGrassInteractions(dt);
       // Crabs come out in any weather but snow.
       const crabsOut = settings.crabs !== false && weather !== 'snow';
       for (const c of this.crabs) {
@@ -1297,23 +1290,6 @@
         p.bv += (-28 * p.bend - 4.5 * p.bv) * e; p.bend = clamp(p.bend + p.bv * e, -4, 4);
       }
     }
-    updateGrassInteractions(dt) {
-      for (const g of this.grassPlants) {
-        let fishHit = 0, turtleHit = 0;
-        for (const f of this.sim.fish) {
-          const d = Math.hypot(f.x * this.w - g.x, f.y * this.h - g.y);
-          if (d < 82 * this.scale) fishHit = Math.max(fishHit, 1 - d / (82 * this.scale));
-        }
-        for (const t of this.turtles) {
-          const d = Math.hypot(t.x * this.w - g.x, t.y * this.h - g.y);
-          if (d < 96 * this.scale) turtleHit = Math.max(turtleHit, 1 - d / (96 * this.scale));
-        }
-        const hit = Math.max(fishHit, turtleHit * .9);
-        g.hit += (hit - g.hit) * Math.min(1, dt * 6);
-        g.rustle += ((hit * 1.2 + Math.sin(this.time * 1.4 + g.phase) * .08) - g.rustle) * Math.min(1, dt * 5);
-        g.cover += ((turtleHit * .72 + fishHit * .42) - g.cover) * Math.min(1, dt * 3.5);
-      }
-    }
     plantPose(p) {
       const t = this.time, unit = this.scale, calm = this.calm ? .3 : 1;
       const wind = (.75 + this.look.wave * .8 + (this.look.rainK || 0) * .45) * calm;
@@ -1329,6 +1305,9 @@
     }
     // One lotus sprite with its shadow; alpha lets a bud dissolve into a flower as it opens.
     plantSprite(def, x, y, angle, sx, sy, bend, leaf, off, alpha) {
+      // The seasonal sprites already represent green leaves, yellow leaves or
+      // dry stems. Calendar dormancy must not make the entire rooted patch
+      // transparent; only new stalk growth and bud opening use the calendar.
       if (alpha <= .01) return;
       const R = this.R, look = this.look;
       R.plant('plantShadow', def, x + look.shadowDir[0] * off, y + look.shadowDir[1] * off, angle, sx, sy, bend, leaf, this.scale, [0, 0, 0, (leaf ? .36 : .22) * alpha], [leaf ? .35 : .7, 0, 0, 0]);
@@ -1337,6 +1316,7 @@
     // The summer runs a relay of blooms: the pond's own bud opens first (gen 0), then each new stalk
     // rises for LOTUS_GROW seconds and opens for LOTUS_BLOOM. null until that stalk has started.
     lotusStage(gen) {
+      if(this.calendarState){const g=this.calendarState.growth;return{grow:clamp(((g.lotus||0)-gen*.12)/Math.max(.2,.8-gen*.12),0,1),open:clamp(((g.bloom||0)-gen*.15)/Math.max(.25,1-gen*.15),0,1)};}
       const t = this.time - this.bloomStart, B = LOTUS_BLOOM, G = LOTUS_GROW;
       if (gen === 0) return { grow: 1, open: clamp(t / B, 0, 1) };
       const start = gen * B + (gen - 1) * G;
@@ -1388,12 +1368,6 @@
     }
     draw(settings) {
       const R = this.R, look = this.look, { w, h, scale } = this, sim = this.sim;
-      // Submerged plants sit behind the animals. They are visual habitat only, so fish can weave
-      // through them without adding collision obstacles to the shared pond boundary.
-      for (const g of this.grassPlants) {
-        const sway = Math.sin(this.time * .8 + g.phase) * .07 + Math.sin(this.time * 1.6 + g.phase * .7) * .025 + g.rustle * .18;
-        if (R.sprites.submergedGrass) R.sprite('under', R.sprites.submergedGrass, g.x, g.y, g.angle + sway, g.s, g.s, [1, 1, 1, .82]);
-      }
       // Underwater, deepest first.
       const items = this.depthItems; let count = 0;
       for (let i = 0; i < sim.fish.length; i++) {
@@ -1406,12 +1380,6 @@
       }
       items.length = count; items.sort((a, b) => b.d - a.d);
       for (const it of items) { if (it.t) it.t.draw(R, w, h, scale, look); else if (it.f.spriteReady && it.f.spine) this.koi(it.f, it.i); }
-      // Active blades briefly pass in front of nearby animals: visual hide-and-seek only, never a collision obstacle.
-      for (const g of this.grassPlants) if (g.cover > .06 && R.sprites.submergedGrass) {
-        const sway = Math.sin(this.time * .8 + g.phase) * .07 + g.rustle * .18;
-        const s = g.s * (1 + g.cover * .05);
-        R.sprite('under', R.sprites.submergedGrass, g.x, g.y, g.angle + sway, s, s, [1, 1, 1, .18 + g.cover * .48]);
-      }
       // Leaves bob, pennywort and buds sway on their stalks, flowers nod; wind and rain stir them a little more.
       const t = this.time, gust = .8 + look.wave * .45;
       for (const fl of this.floaters) {

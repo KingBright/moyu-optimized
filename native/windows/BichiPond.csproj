@@ -30,8 +30,9 @@
   </ItemGroup>
   <!-- The pond itself: the same web files as every other build, served to WebView2 from a web\ folder. -->
   <ItemGroup>
-    <Content Include="..\..\index.html;..\..\style.css;..\..\core.js;..\..\art.js;..\..\gl.js;..\..\scene.js;..\..\audio.js;..\..\app.js" Link="web\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\index.html;..\..\style.css;..\..\core.js;..\..\art.js;..\..\gl.js;..\..\scene.js;..\..\audio.js;..\..\app.js;..\..\calendar.js" Link="web\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\assets\pond*runtime.png;..\..\assets\pond-*-thumb.jpg;..\..\assets\pond-data.js;..\..\assets\audio-data.js;..\..\assets\lotus-original.png;..\..\assets\favicon.svg" Link="web\assets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\assets\pond-calendar\foundation.png;..\..\assets\pond-calendar\manifest.js;..\..\assets\pond-calendar\inline.js;..\..\assets\pond-calendar\plants-*.webp;..\..\assets\pond-calendar\*-thumb.jpg" Link="web\assets\pond-calendar\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\assets\audio\SOURCES.md" Link="web\assets\audio\SOURCES.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

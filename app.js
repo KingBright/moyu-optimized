@@ -33,11 +33,12 @@ const icon=n=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]||
 function icons(root=document){root.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon));}
 icons();
 let saved=null;try{saved=sanitizeSave(JSON.parse(localStorage.getItem('bichi-pond-v1')??localStorage.getItem('xitan-pond-v1')??localStorage.getItem('bitan-pond-v1')));}catch{}
-const defaults={season:'spring',weather:'sunny',speed:1,turtles:true,turtleCollection:sanitizeTurtles(),crabs:true,butterflies:true,names:false,chat:false,quality:'high',displayMode:'auto',screenMode:'single',screenModeSet:false,autoWeather:false,location:null,night:false,feedMode:true,...PondAudio.NATURE_DEFAULTS,rainAmount:.5,snowAmount:.5,soundOn:false,cardCollapsed:false};
+const defaults={followDate:true,season:'spring',weather:'sunny',speed:1,turtles:true,turtleCollection:sanitizeTurtles(),crabs:true,butterflies:true,names:false,chat:false,quality:'high',displayMode:'auto',screenMode:'single',screenModeSet:false,autoWeather:false,location:null,night:false,feedMode:true,...PondAudio.NATURE_DEFAULTS,rainAmount:.5,snowAmount:.5,soundOn:false,cardCollapsed:false};
 const settings={...defaults};
 // Copy valid values from a stored settings object (this page's save, or one written by another window).
 function readSettings(src){for(const key of ['turtles','crabs','butterflies','names','chat','autoWeather','night','feedMode','sfx','water','weatherSound','soundOn'])if(typeof src[key]==='boolean')settings[key]=src[key];
   settings.turtleCollection=sanitizeTurtles(src.turtleCollection);
+  if(typeof src.followDate==='boolean')settings.followDate=src.followDate;
   if(typeof src.cardCollapsed==='boolean')settings.cardCollapsed=src.cardCollapsed;
   if(PondAudio.MUSIC.includes(src.music))settings.music=src.music;if(PondAudio.WATERS.includes(src.waterType))settings.waterType=src.waterType;for(const key of ['volume','waterVol','weatherVol','musicVol','rainAmount','snowAmount'])if(Number.isFinite(src[key]))settings[key]=clamp(src[key],0,1);
   if(['sunny','cloudy','rain','snow'].includes(src.weather))settings.weather=src.weather;
@@ -101,6 +102,7 @@ const simulation=new PondSimulation(fish,innerWidth,innerHeight,Math.random);
 let width=innerWidth,height=innerHeight,dpr=1,feedMode=settings.feedMode,zen=false,paused=!!window.__pondDesiredPaused,activePanel='',last=0,time=0,lastFrame=0,hostFps=60;
 let previewFish=null,previewTurtle=null,previewCanvas=null,previewSprite=null,previewKey='',weatherData=null,toastTimer=0,persistTimer=0,weatherRequest=0,citySearchController=null,compareWith=null;
 let renderer=null,scene=null,bedImage=null,force2D=false,pondFrameReady=false;
+let plantLayer=null,calendarBed=null,calendarMask=null,calendarState=null,calendarStamp='';
 const sprites=PondArt.miscSprites(panelMode),spriteCache=new Map(),turtlePreviewSprites=new Map(),PREVIEW_K=4.6;
 let backgroundSeason=null,pendingSeason=null,seasonRequest=0,lotusArtworkReady=false;
 const backgroundCache=new Map();
@@ -122,12 +124,14 @@ function trimBackgroundCache(){
 }
 let backgroundWarmGeneration=0;
 function backgroundMask(season,image){
+  if(calendarBed)return calendarMask||(calendarMask=window.PondCalendar.mask());
   if(!backgroundMasks.has(season))backgroundMasks.set(season,PondScene.floatMask(image.naturalWidth,image.naturalHeight,season,image));
   return backgroundMasks.get(season);
 }
 const inIdle=job=>window.requestIdleCallback?requestIdleCallback(job,{timeout:1500}):setTimeout(job,120);
 function warmBackgrounds(){
   if(lightBackdrops||panelMode)return;
+  if(calendarBed)return;
   const generation=++backgroundWarmGeneration;
   const remaining=Object.keys(SEASONS).filter(s=>s!==backgroundSeason);
   const next=()=>inIdle(async()=>{
@@ -170,7 +174,7 @@ function persist(){const sig=editSignature();if(sig!==editSig)rev=Date.now();edi
 function applyExternalSave(raw){let data;try{data=JSON.parse(raw);}catch{return;}const s=sanitizeSave(data);if(!s)return;
   const newer=(Number(data.rev)||0)>rev,byId=new Map(simulation.fish.map(f=>[f.id,f]));
   if(s.daily?.date===daily.date)daily.count=Math.max(daily.count,clamp(Number(s.daily.count)||0,0,999999));
-  if(newer){rev=Number(data.rev);const quality=settings.quality,auto=settings.autoWeather;readSettings(s.settings);setFeedMode(settings.feedMode);
+  if(newer){rev=Number(data.rev);const quality=settings.quality,auto=settings.autoWeather;readSettings(s.settings);calendarStamp='';setFeedMode(settings.feedMode);
     const next=s.fish.map(src=>{const f=byId.get(src.id);if(!f)return src;const look=f.palette!==src.palette||f.seed!==src.seed||f.size!==src.size||marksHash(f.marks)!==marksHash(src.marks);
       Object.assign(f,{name:src.name,palette:src.palette,size:src.size,baseSize:src.baseSize,growthBase:src.growthBase||0,seed:src.seed,marks:src.marks,friend:src.friend,eaten:Math.max(f.eaten,src.eaten)});if(look)f.spriteReady=false;return f;});
     for(const f of simulation.fish)if(!next.includes(f)&&scene){scene.drop(f.x*width,f.y*height,12*scene.scale,.8);scene.wakes.delete(f);}
@@ -226,6 +230,11 @@ function resize(){
     catch(error){recoverRenderer(error);return;}
     const key=`${width}:${height}:${settings.displayMode}`;
     if(layoutKey!==key||layoutRenderer!==renderer){layoutKey=key;layoutRenderer=renderer;syncBackdrop();scene.layout(width,height);}
+    plantLayer?.resize(width,height,renderer,settings.quality);
+    if(paused&&pondFrameReady){
+      for(const f of simulation.fish)PondCore.updateSpine(f,fishSize(f)*simulation.scale,width,height);
+      scene.draw(settings);renderer.render(time,0,scene.look);plantLayer?.draw(scene.look);drawLabels();
+    }
   }
 }
 function requestResize(){if(resizeHandle)return;resizeHandle=requestAnimationFrame(()=>{resizeHandle=0;resize();});}
@@ -332,6 +341,8 @@ function createPond(){
   if(scene)scene.R=next;else scene=new PondScene.PondScene(next,simulation);
   scene.setNightWindow?.(...(moonWindow()||[]));
   scene.setSeason(backgroundSeason);
+  if(calendarBed&&!plantLayer){plantLayer=new window.PondCalendar.Plants($('#plant-decoration'));plantLayer.setDate(calendarState).then(()=>plantLayer?.draw(scene?.look||{}));}
+  if(calendarState)scene.calendarState=calendarState;
   resize();if(renderer!==next)return;
   scene.update(0,settings);scene.setLook(settings.weather,settings.night,undefined,settings,twilightNightK());
   simulation.fish.forEach(f=>f.spriteReady=false);uploadSprites();
@@ -344,10 +355,36 @@ function drawLabels(){
   if(settings.names){
     labelCtx.font='11px "PingFang SC","Microsoft YaHei",sans-serif';labelCtx.textAlign='center';labelCtx.textBaseline='alphabetic';labelCtx.lineJoin='round';labelCtx.lineWidth=3;labelCtx.strokeStyle='rgba(34,52,45,.55)';labelCtx.fillStyle='#fbf9ec';
     for(const f of simulation.fish){const x=f.x*width,y=f.y*height-16*fishSize(f)*simulation.scale;labelCtx.strokeText(f.name,x,y);labelCtx.fillText(f.name,x,y);}
-    labelCtx.font='10px "PingFang SC","Microsoft YaHei",sans-serif';
-    for(const t of scene?.turtles||[]){const x=t.x*width,y=t.y*height-30*simulation.scale*t.size;labelCtx.strokeText(t.name||'王八',x,y);labelCtx.fillText(t.name||'王八',x,y);}
+    drawTurtleNames();
   }
   if(chats)drawChats(chats);
+}
+// 乌龟的名字写在龟背上：字号跟着壳宽走，长名自动缩排并裁到壳沿以内；字随龟身转动，
+// 向左游时翻正，深水时略淡。壳精灵在设计尺度上是 50×42，可用中脊约 44 宽，所以字号、线宽都由 50*s 换算。
+function drawTurtleNames(){
+  if(!settings.turtles)return;
+  const scale=scene?.scale||1;
+  labelCtx.textAlign='center';labelCtx.textBaseline='middle';labelCtx.lineJoin='round';
+  labelCtx.strokeStyle='rgba(34,52,45,.58)';labelCtx.fillStyle='#fbf9ec';
+  for(const t of scene?.turtles||[]){
+    const name=(t.name||'').trim();if(!name)continue;
+    const depth=clamp(Number(t.depth)||0,0,1);
+    const s=scale*(t.size||1)*(1+(.5-depth)*.08), shell=50*s, usable=38*s;
+    let size=Math.max(6,Math.min(15*s,shell*.3));
+    labelCtx.font=`600 ${size.toFixed(1)}px "Songti SC","STSong","PingFang SC",serif`;
+    const wide=labelCtx.measureText(name).width;
+    if(wide>usable){size=Math.max(5,size*usable/wide);labelCtx.font=`600 ${size.toFixed(1)}px "Songti SC","STSong","PingFang SC",serif`;}
+    const a=t.angle||0;
+    labelCtx.save();
+    labelCtx.translate(t.x*width,t.y*height);labelCtx.rotate(Math.cos(a)<0?a+Math.PI:a);
+    // 裁到壳内，再长的名字也只是在壳上挤一挤，不会跑到水里去。
+    labelCtx.beginPath();labelCtx.ellipse(0,0,21*s,16.4*s,0,0,Math.PI*2);labelCtx.clip();
+    labelCtx.globalAlpha=.94-depth*.34;
+    labelCtx.lineWidth=Math.max(1.1,size*.2);
+    labelCtx.strokeText(name,0,0);labelCtx.fillText(name,0,0);
+    labelCtx.restore();
+  }
+  labelCtx.globalAlpha=1;
 }
 // A small paper bubble above the two koi that happen to be talking.
 function drawChats(chats){
@@ -421,6 +458,7 @@ function frame(now){
     if(document.body.classList.contains('gl-pending')){document.body.classList.remove('gl-pending');document.body.classList.add('gl');}
     if(!pondFrameReady){pondFrameReady=true;window.PondHost?.pondFrameReady?.();}
   }
+  plantLayer?.draw(scene.look);
   drawLabels();
   // Once a minute the pond saves itself, so who has been swimming beside whom reaches the stored koi.
   if(Date.now()-lastAutoSave>60000){lastAutoSave=Date.now();scheduleSave();}
@@ -447,10 +485,32 @@ function loadBackground(season){
   }
   return backgroundCache.get(season);
 }
+function syncCalendar(date=new Date(),force=false){
+  if(!window.PondCalendar)return;
+  const state=window.PondCalendar.at(date,{previewSeason:settings.followDate?undefined:settings.season,southernHemisphere:settings.autoWeather&&settings.location?.latitude<0});
+  if(!force&&state.key===calendarStamp)return;
+  calendarState=state;calendarStamp=state.key;
+  const changed=settings.followDate&&settings.season!==state.season;
+  if(changed){settings.season=state.season;sound.configure(settings);}
+  if(scene){scene.calendarState=state;if(scene.season!==state.season){scene.setSeason(state.season);scene.layout(width,height);syncShelters();}}
+  if(calendarBed){backgroundSeason=settings.season;document.body.dataset.season=state.season;}
+  if(plantLayer)plantLayer.setDate(state).then(()=>plantLayer?.draw(scene?.look||{}));
+  $('#season-label').textContent=state.label;
+  if(activePanel==='weather')updateSeasonOptions();
+}
 async function syncSeason(){
   if(panelMode){backgroundSeason=settings.season;pendingSeason=null;$('#season-label').textContent=SEASONS[settings.season].title;return;}
   if(!lotusArtworkReady)return;
+  syncCalendar(new Date(),true);
   const season=settings.season;
+  if(calendarBed){
+    const changed=backgroundSeason!==season;
+    bedImage=calendarBed;backgroundSeason=season;pendingSeason=null;
+    $('.pond-bed').style.backgroundImage=`url("${calendarBed.src}")`;
+    document.body.dataset.season=season;$('#season-label').textContent=calendarState.label;
+    if(!renderer)createPond();else if(changed){scene.setSeason(season);scene.layout(width,height);syncShelters();}
+    return;
+  }
   if(pendingSeason===season||(backgroundSeason===season&&!pendingSeason))return;
   const request=++seasonRequest;pendingSeason=season;
   try{
@@ -475,7 +535,7 @@ async function syncSeason(){
 }
 function selectSeason(season){
   if(!has(SEASONS,season))return;
-  settings.season=season;settings.weather=SEASONS[season].weather;settings.autoWeather=false;weatherRequest++;
+  settings.season=season;settings.followDate=false;calendarStamp='';settings.weather=SEASONS[season].weather;settings.autoWeather=false;weatherRequest++;
   applyWeather();scheduleSave();if(activePanel==='weather')updateSeasonOptions();
 }
 function updateSeasonOptions(){
@@ -484,11 +544,17 @@ function updateSeasonOptions(){
       const selected=b.dataset[attribute]===value;b.classList.toggle('selected',selected);b.setAttribute('aria-pressed',selected);
     });
   }
-  $('#season-note').textContent=pendingSeason?'正在切换景色…':'切换季节会换上对应景色与天气，晴雨仍可单独调整。';
-  $('#auto-weather').checked=settings.autoWeather;updateWeatherInfo();
+  $('#season-note').textContent=pendingSeason?'正在切换景色…':'荒池保持不变，草木随真实日期逐渐生长和凋落；点选四季可预览。';
+  $('#auto-weather').checked=settings.autoWeather;
+  if($('#follow-date'))$('#follow-date').checked=settings.followDate;
+  updateWeatherInfo();
 }
 async function start(){
   if(panelMode)return;
+  if(window.PondCalendar){
+    try{calendarBed=await window.PondCalendar.load();syncCalendar(new Date(),true);}
+    catch(error){console.warn('Calendar pond unavailable; retaining the original artwork',error);$('#plant-decoration').hidden=true;}
+  }
   // Decode the original lotus cutouts once before the renderer uploads its sprite atlas.
   try{
     const image=new Image();image.decoding='async';
@@ -653,7 +719,7 @@ function applyWeather(syncBackground=true){updatePondHint();document.body.classL
 function syncShelters(){if(!scene)return;simulation.setShelters(settings.weather==='rain'?scene.shelterPoints():null);}
 function rainLabel(){return settings.rainAmount<.34?'小雨':settings.rainAmount<.67?'中雨':'大雨';}
 function snowLabel(){return settings.snowAmount<.34?'小雪':settings.snowAmount<.67?'中雪':'大雪';}
-function clockTick(){const date=new Date();$('#clock').textContent=date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});$('#clock').dateTime=date.toISOString();$('#calendar').textContent=date.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});updateMeta();const pillTime=$('#pill-time');if(pillTime)pillTime.textContent=$('#clock').textContent;syncAutoNight();syncMoonHint();}clockTick();const clockTimer=setInterval(clockTick,1000);applyWeather();
+function clockTick(){const date=new Date();syncCalendar(date);$('#clock').textContent=date.toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false});$('#clock').dateTime=date.toISOString();$('#calendar').textContent=date.toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'});updateMeta();const pillTime=$('#pill-time');if(pillTime)pillTime.textContent=$('#clock').textContent;syncAutoNight();syncMoonHint();}clockTick();const clockTimer=setInterval(clockTick,1000);applyWeather();
 const dialog=$('#panel');
 // Some wallpaper hosts forward mouse events without the browser's native scrolling actions.
 // Scroll explicitly, and keep click-only controls available when the host does not forward a wheel.
@@ -934,8 +1000,9 @@ simulation.fish.splice(i,1);simulation.fish.forEach((g,j)=>{if(j>=i)g.spriteRead
 // With decoding="async" WebKit repaints a picture it has not decoded yet as an empty box and fills it
 // in later; a panel opened or re-rendered while the pond was preparing its artwork sometimes kept
 // four empty boxes. A 320×180 JPEG decodes in place in about a millisecond, so nothing is gained by waiting.
-function renderWeather(){$('#panel-content').innerHTML=`<p class="description">春看繁花，夏听蝉鸣，秋赏红叶，冬候落雪。</p><h3 class="season-heading">池塘四季</h3><div class="season-options" role="group" aria-label="池塘季节">${Object.entries(SEASONS).map(([v,s])=>`<button type="button" class="season-option ${settings.season===v?'selected':''}" data-season="${v}" aria-label="${s.name}季" aria-pressed="${settings.season===v}"><img src="${s.thumbnail}" alt="" decoding="sync"/><span>${s.name}</span><small>${s.title}</small></button>`).join('')}</div><p class="small-note season-note" id="season-note" role="status">${pendingSeason?'正在切换景色…':'切换季节会换上对应景色与天气，晴雨仍可单独调整。'}</p><h3>此刻天气</h3><div class="weather-options">${[['sunny','晴日','sun'],['cloudy','多云','cloudy'],['rain','下雨','rain'],['snow','落雪','snow']].map(([v,n,i])=>`<button class="weather-option ${settings.weather===v?'selected':''}" data-weather="${v}" aria-pressed="${settings.weather===v}">${icon(i)}<span>${n}</span></button>`).join('')}</div><div class="setting-row"><div>雨量<small id="rain-note">${rainLabel()} · 下雨时生效，跟随城市天气时自动调整</small></div><input id="rain-amount" type="range" aria-label="雨量" min="0" max="1" step="0.05" value="${settings.rainAmount}"/></div><div class="setting-row"><div>雪量<small id="snow-note">${snowLabel()} · 落雪时生效，岸边会渐渐积雪</small></div><input id="snow-amount" type="range" aria-label="雪量" min="0" max="1" step="0.05" value="${settings.snowAmount}"/></div><div class="setting-row"><div>月下观鱼<small>夜色里，池中倒映今夜的月亮；跟随城市天气时，按当地日落慢慢入夜</small></div><input id="night" type="checkbox" aria-label="月下观鱼" ${settings.night?'checked':''}/></div><div class="setting-row"><div>跟随城市天气<small>每 15 分钟同步当地季节、晴雨雪与日出日落</small></div><input id="auto-weather" type="checkbox" aria-label="跟随城市天气" ${settings.autoWeather?'checked':''}/></div><h3>城市天气</h3><form id="city-form" class="form-row"><input id="city-input" aria-label="城市名称" type="text" maxlength="80" placeholder="输入城市，如北京、杭州、Shanghai" required/><button class="secondary" type="submit">查询</button></form><div id="city-results" class="city-results" aria-live="polite"></div><div class="weather-info" id="weather-info"></div><div class="weather-retry-row"><button type="button" class="edit-fish" id="weather-retry" hidden>重新获取天气</button></div><p class="dialog-footer">城市查询仅发送城市名称，天气查询使用所选城市坐标。<br>天气数据由 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> 提供，无需 API 密钥。</p>`;
-  updateWeatherInfo();$('#panel-content').querySelectorAll('[data-season]').forEach(b=>b.addEventListener('click',()=>selectSeason(b.dataset.season)));$('#panel-content').querySelectorAll('[data-weather]').forEach(b=>b.addEventListener('click',()=>{settings.weather=b.dataset.weather;settings.autoWeather=false;weatherRequest++;persist();applyWeather();renderWeather();}));$('#night').addEventListener('change',e=>{settings.night=e.target.checked;applyWeather();persist();if(settings.autoWeather&&sunTimes)toast(e.target.checked?'已手动进入月下观鱼；下一次日出后会自动回到白天':'已手动回到白天；下一次日落时会自动入夜');});$('#rain-amount').addEventListener('input',e=>{settings.rainAmount=Number(e.target.value);$('#rain-note').firstChild.textContent=`${rainLabel()} · 下雨时生效，跟随城市天气时自动调整`;applyWeather();scheduleSave();});$('#snow-amount').addEventListener('input',e=>{settings.snowAmount=Number(e.target.value);$('#snow-note').firstChild.textContent=`${snowLabel()} · 落雪时生效，岸边会渐渐积雪`;applyWeather();scheduleSave();});$('#auto-weather').addEventListener('change',e=>{if(e.target.checked&&!settings.location){e.target.checked=false;toast('先查询并选择一个城市');$('#city-input').focus();return;}settings.autoWeather=e.target.checked;if(!settings.autoWeather)weatherRequest++;else{weatherFailures=0;weatherError=null;clearTimeout(weatherRetryTimer);weatherRetryTimer=0;}persist();applyWeather();if(settings.autoWeather)fetchWeather(true);updateWeatherInfo();});$('#city-form').addEventListener('submit',searchCity);
+function renderWeather(){const previews=Object.fromEntries(Object.entries(SEASONS).map(([v,s])=>[v,{...s,thumbnail:window.PondCalendar?`assets/pond-calendar/${v}-thumb.jpg`:s.thumbnail}]));$('#panel-content').innerHTML=`<p class="description">春看繁花，夏听蝉鸣，秋赏红叶，冬候落雪。</p><h3 class="season-heading">池塘四季</h3><div class="season-options" role="group" aria-label="池塘季节">${Object.entries(previews).map(([v,s])=>`<button type="button" class="season-option ${settings.season===v?'selected':''}" data-season="${v}" aria-label="${s.name}季" aria-pressed="${settings.season===v}"><img src="${s.thumbnail}" alt="" decoding="sync"/><span>${s.name}</span><small>${s.title}</small></button>`).join('')}</div><p class="small-note season-note" id="season-note" role="status">${pendingSeason?'正在切换景色…':'荒池保持不变，草木随真实日期逐渐生长和凋落；点选四季可预览。'}</p><div class="setting-row"><div>跟随真实日期<small>同一荒池，草木随真实日期缓慢变化</small></div><input id="follow-date" type="checkbox" aria-label="跟随真实日期" ${settings.followDate?'checked':''}/></div><h3>此刻天气</h3><div class="weather-options">${[['sunny','晴日','sun'],['cloudy','多云','cloudy'],['rain','下雨','rain'],['snow','落雪','snow']].map(([v,n,i])=>`<button class="weather-option ${settings.weather===v?'selected':''}" data-weather="${v}" aria-pressed="${settings.weather===v}">${icon(i)}<span>${n}</span></button>`).join('')}</div><div class="setting-row"><div>雨量<small id="rain-note">${rainLabel()} · 下雨时生效，跟随城市天气时自动调整</small></div><input id="rain-amount" type="range" aria-label="雨量" min="0" max="1" step="0.05" value="${settings.rainAmount}"/></div><div class="setting-row"><div>雪量<small id="snow-note">${snowLabel()} · 落雪时生效，岸边会渐渐积雪</small></div><input id="snow-amount" type="range" aria-label="雪量" min="0" max="1" step="0.05" value="${settings.snowAmount}"/></div><div class="setting-row"><div>月下观鱼<small>夜色里，池中倒映今夜的月亮；跟随城市天气时，按当地日落慢慢入夜</small></div><input id="night" type="checkbox" aria-label="月下观鱼" ${settings.night?'checked':''}/></div><div class="setting-row"><div>跟随城市天气<small>每 15 分钟同步当地季节、晴雨雪与日出日落</small></div><input id="auto-weather" type="checkbox" aria-label="跟随城市天气" ${settings.autoWeather?'checked':''}/></div><h3>城市天气</h3><form id="city-form" class="form-row"><input id="city-input" aria-label="城市名称" type="text" maxlength="80" placeholder="输入城市，如北京、杭州、Shanghai" required/><button class="secondary" type="submit">查询</button></form><div id="city-results" class="city-results" aria-live="polite"></div><div class="weather-info" id="weather-info"></div><div class="weather-retry-row"><button type="button" class="edit-fish" id="weather-retry" hidden>重新获取天气</button></div><p class="dialog-footer">城市查询仅发送城市名称，天气查询使用所选城市坐标。<br>天气数据由 <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> 提供，无需 API 密钥。</p>`;
+  $('#follow-date').addEventListener('change',e=>{settings.followDate=e.target.checked;calendarStamp='';syncCalendar(new Date(),true);applyWeather();persist();renderWeather();});
+  updateWeatherInfo();$('#panel-content').querySelectorAll('[data-season]').forEach(b=>b.addEventListener('click',()=>selectSeason(b.dataset.season)));$('#panel-content').querySelectorAll('[data-weather]').forEach(b=>b.addEventListener('click',()=>{settings.weather=b.dataset.weather;settings.autoWeather=false;weatherRequest++;persist();applyWeather();renderWeather();}));$('#night').addEventListener('change',e=>{settings.night=e.target.checked;applyWeather();persist();if(settings.autoWeather&&sunTimes)toast(e.target.checked?'已手动进入月下观鱼；下一次日出后会自动回到白天':'已手动回到白天；下一次日落时会自动入夜');});$('#rain-amount').addEventListener('input',e=>{settings.rainAmount=Number(e.target.value);$('#rain-note').firstChild.textContent=`${rainLabel()} · 下雨时生效，跟随城市天气时自动调整`;applyWeather();scheduleSave();});$('#snow-amount').addEventListener('input',e=>{settings.snowAmount=Number(e.target.value);$('#snow-note').firstChild.textContent=`${snowLabel()} · 落雪时生效，岸边会渐渐积雪`;applyWeather();scheduleSave();});$('#auto-weather').addEventListener('change',e=>{if(e.target.checked&&!settings.location){e.target.checked=false;toast('先查询并选择一个城市');$('#city-input').focus();return;}settings.autoWeather=e.target.checked;if(settings.autoWeather)settings.followDate=true;if(!settings.autoWeather)weatherRequest++;else{weatherFailures=0;weatherError=null;clearTimeout(weatherRetryTimer);weatherRetryTimer=0;}persist();applyWeather();if(settings.autoWeather)fetchWeather(true);updateWeatherInfo();});$('#city-form').addEventListener('submit',searchCity);
   // The sync can always be re-asked by hand: a network that fails once tends to fail again, and waiting
   // for the quarter-hour poll is a poor answer to "it did not work just now".
   $('#weather-retry').addEventListener('click',()=>{clearTimeout(weatherRetryTimer);weatherRetryTimer=0;weatherFailures=0;fetchWeather(true);});}
@@ -1075,7 +1142,7 @@ async function searchCity(e){
       const b=document.createElement('button');
       b.className='city-result';
       b.textContent=`${place.name} · ${place.admin1||''} ${place.country||''}`;
-      b.addEventListener('click',()=>{settings.location={name:place.name,latitude:place.latitude,longitude:place.longitude};settings.autoWeather=true;weatherData=null;sunTimes=null;autoNightState=null;weatherError=null;weatherFailures=0;clearTimeout(weatherRetryTimer);weatherRetryTimer=0;weatherRequest++;persist();applyWeather();renderWeather();fetchWeather(true);});
+      b.addEventListener('click',()=>{settings.location={name:place.name,latitude:place.latitude,longitude:place.longitude};settings.autoWeather=true;settings.followDate=true;weatherData=null;sunTimes=null;autoNightState=null;weatherError=null;weatherFailures=0;clearTimeout(weatherRetryTimer);weatherRetryTimer=0;weatherRequest++;persist();applyWeather();renderWeather();fetchWeather(true);});
       results.append(b);
     }
   }catch(error){
@@ -1171,7 +1238,7 @@ addEventListener('online',()=>weatherWake(0));
 addEventListener('focus',()=>weatherWake(WEATHER_FRESH));
 addEventListener('pageshow',event=>{if(event.persisted)weatherWake(WEATHER_FRESH);});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)weatherWake(WEATHER_FRESH);});
-function renderSettings(){$('#panel-content').innerHTML=`<p class="description">把这方小天地，调成你喜欢的模样。</p><div class="setting-row"><div>游动速度<small>慢一点，也是一种生活</small></div><input id="swim-speed" type="range" aria-label="游动速度" min="0.3" max="2" step="0.1" value="${settings.speed}"/></div>${[['turtles','小乌龟','种类、名字与数量可在「我的乌龟」中配置'],['crabs','小螃蟹','在池边石头上横着走，一有动静就钻进水里'],['butterflies','蝴蝶与蜻蜓','春夏秋随季节出现，冬季隐藏；夏夜萤火点点'],['names','显示锦鲤名字','在水面认出你的每一位朋友'],['chat','好友对话','两尾常在一处的鱼靠近时，会小声聊上一句']].map(([k,n,d])=>`<div class="setting-row"><div>${n}<small>${d}</small></div><input data-setting="${k}" type="checkbox" aria-label="${n}" ${settings[k]?'checked':''}/></div>`).join('')}<div class="setting-row"><div>画面品质<small>节能模式限制至 30 帧</small></div><select id="quality" aria-label="画面品质"><option value="high" ${settings.quality==='high'?'selected':''}>细腻 · 60 帧</option><option value="eco" ${settings.quality==='eco'?'selected':''}>节能 · 30 帧</option></select></div><h3>声音</h3><div class="setting-row"><div>总音量<small>卡片顶部的声音图标可随时开关全部声音</small></div><input id="volume" type="range" aria-label="总音量" min="0" max="1" step="0.05" value="${settings.volume}"/></div>${[['water','waterVol','池水轻漾','轻柔池水作背景，音量可以单独调整'],['weatherSound','weatherVol','四季环境音','春听鸟鸣，夏听蝉鸣，秋听叶响，冬听轻风；雨雪随天气变化']].map(([k,v,n,d])=>`<div class="setting-row"><div>${n}<small>${d}</small></div><div class="sound-ctl"><input data-vol="${v}" type="range" aria-label="${n}音量" min="0" max="1" step="0.05" value="${settings[v]}"/><input data-sound="${k}" type="checkbox" aria-label="${n}" ${settings[k]?'checked':''}/></div></div>`).join('')}<div class="setting-row"><div>互动水声<small>投喂、吞食与轻点水面的声音</small></div><input data-sound="sfx" type="checkbox" aria-label="互动水声" ${settings.sfx?'checked':''}/></div>${window.PondHost?`<div class="setting-row"><div>手机动态壁纸<small id="wallpaper-note">${PondHost.isWallpaperActive()?'池塘已在桌面上 · 轻点桌面空白处投喂':'把池塘设为手机桌面背景'}${PondHost.wallpaperStatus?.()?`<br>壁纸状态：${PondHost.wallpaperStatus().replace(/[<>&]/g,'')}`:''}</small></div><button id="set-wallpaper" class="secondary">设为壁纸</button></div>`:''}`;const layoutRow=`<div class="setting-row"><div>显示布局<small>底图方向：自动适配在竖屏窗口里旋转，双屏独立保持横向</small></div><select id="display-mode" aria-label="显示布局"><option value="auto" ${settings.displayMode==='auto'?'selected':''}>自动适配</option><option value="dual" ${settings.displayMode==='dual'?'selected':''}>双屏独立</option><option value="portrait" ${settings.displayMode==='portrait'?'selected':''}>竖屏适配</option></select></div>`;
+function renderSettings(){$('#panel-content').innerHTML=`<p class="description">把这方小天地，调成你喜欢的模样。</p><div class="setting-row"><div>游动速度<small>慢一点，也是一种生活</small></div><input id="swim-speed" type="range" aria-label="游动速度" min="0.3" max="2" step="0.1" value="${settings.speed}"/></div>${[['turtles','小乌龟','种类、名字与数量可在「我的乌龟」中配置'],['crabs','小螃蟹','在池边石头上横着走，一有动静就钻进水里'],['butterflies','蝴蝶与蜻蜓','春夏秋随季节出现，冬季隐藏；夏夜萤火点点'],['names','显示名字','锦鲤的名字浮在水面，乌龟的写在背上'],['chat','好友对话','两尾常在一处的鱼靠近时，会小声聊上一句']].map(([k,n,d])=>`<div class="setting-row"><div>${n}<small>${d}</small></div><input data-setting="${k}" type="checkbox" aria-label="${n}" ${settings[k]?'checked':''}/></div>`).join('')}<div class="setting-row"><div>画面品质<small>节能模式限制至 30 帧</small></div><select id="quality" aria-label="画面品质"><option value="high" ${settings.quality==='high'?'selected':''}>细腻 · 60 帧</option><option value="eco" ${settings.quality==='eco'?'selected':''}>节能 · 30 帧</option></select></div><h3>声音</h3><div class="setting-row"><div>总音量<small>卡片顶部的声音图标可随时开关全部声音</small></div><input id="volume" type="range" aria-label="总音量" min="0" max="1" step="0.05" value="${settings.volume}"/></div>${[['water','waterVol','池水轻漾','轻柔池水作背景，音量可以单独调整'],['weatherSound','weatherVol','四季环境音','春听鸟鸣，夏听蝉鸣，秋听叶响，冬听轻风；雨雪随天气变化']].map(([k,v,n,d])=>`<div class="setting-row"><div>${n}<small>${d}</small></div><div class="sound-ctl"><input data-vol="${v}" type="range" aria-label="${n}音量" min="0" max="1" step="0.05" value="${settings[v]}"/><input data-sound="${k}" type="checkbox" aria-label="${n}" ${settings[k]?'checked':''}/></div></div>`).join('')}<div class="setting-row"><div>互动水声<small>投喂、吞食与轻点水面的声音</small></div><input data-sound="sfx" type="checkbox" aria-label="互动水声" ${settings.sfx?'checked':''}/></div>${window.PondHost?`<div class="setting-row"><div>手机动态壁纸<small id="wallpaper-note">${PondHost.isWallpaperActive()?'池塘已在桌面上 · 轻点桌面空白处投喂':'把池塘设为手机桌面背景'}${PondHost.wallpaperStatus?.()?`<br>壁纸状态：${PondHost.wallpaperStatus().replace(/[<>&]/g,'')}`:''}</small></div><button id="set-wallpaper" class="secondary">设为壁纸</button></div>`:''}`;const layoutRow=`<div class="setting-row"><div>显示布局<small>底图方向：自动适配在竖屏窗口里旋转，双屏独立保持横向</small></div><select id="display-mode" aria-label="显示布局"><option value="auto" ${settings.displayMode==='auto'?'selected':''}>自动适配</option><option value="dual" ${settings.displayMode==='dual'?'selected':''}>双屏独立</option><option value="portrait" ${settings.displayMode==='portrait'?'selected':''}>竖屏适配</option></select></div>`;
 const screenRow=desktopHost?`<div class="setting-row"><div>屏幕显示<small>单屏只在主屏显示池塘；多屏每块屏幕各自一个池塘；共用把所有屏幕拼成一个池塘</small></div><select id="screen-mode" aria-label="屏幕显示"><option value="single" ${settings.screenMode==='single'?'selected':''}>单屏幕显示</option><option value="multi" ${settings.screenMode==='multi'?'selected':''}>多屏幕显示</option><option value="shared" ${settings.screenMode==='shared'?'selected':''}>多屏共用显示</option></select></div>`:'';
 $('#panel-content').insertAdjacentHTML('afterbegin',screenRow+layoutRow);
   const turtleRow=$('[data-setting="turtles"]').closest('.setting-row');const manageTurtles=document.createElement('button');manageTurtles.type='button';manageTurtles.className='edit-fish';manageTurtles.textContent='管理乌龟 →';manageTurtles.addEventListener('click',()=>openPanel('turtles'));turtleRow.append(manageTurtles);
@@ -1222,6 +1289,7 @@ function disposePage(){
   if(appDisposed)return;appDisposed=true;seasonRequest++;backgroundWarmGeneration++;
   cancelAnimationFrame(frameHandle);cancelAnimationFrame(resizeHandle);frameStarted=false;
   renderer?.dispose?.();renderer=null;scene=null;bedImage=null;
+  plantLayer?.dispose();plantLayer=null;calendarBed=null;if(calendarMask)calendarMask.width=calendarMask.height=1;calendarMask=null;
   backgroundCache.clear();backgroundSizes.clear();for(const mask of backgroundMasks.values())mask.width=mask.height=1;backgroundMasks.clear();
   spriteCache.clear();turtlePreviewSprites.clear();previewSprite=null;previewCanvas=null;previewFish=null;previewTurtle=null;labels.width=labels.height=1;
   clearInterval(clockTimer);clearInterval(weatherTimer);clearTimeout(weatherRetryTimer);clearTimeout(persistTimer);clearTimeout(cardIdleTimer);clearTimeout(tipTimer);clearTimeout(arriveTimer);clearTimeout(toastTimer);
@@ -1230,9 +1298,9 @@ function disposePage(){
 function setPausedState(value){paused=!!value;last=0;nextFrameAt=0;syncAudioVisibility();if(!paused&&(renderer||panelMode&&previewCanvas))ensureFrame();}
 // For a host app (the macOS menu-bar item, the Windows tray): switch weather, night or sound, pause the pond, read the current state.
 window.pondControl={
-  set(o={}){if(has(SEASONS,o.season))selectSeason(o.season);if(['sunny','cloudy','rain','snow'].includes(o.weather)){settings.weather=o.weather;settings.autoWeather=false;weatherRequest++;}if(typeof o.night==='boolean')settings.night=o.night;if(typeof o.feedMode==='boolean')setFeedMode(o.feedMode);if(typeof o.soundOn==='boolean'){settings.soundOn=o.soundOn;syncSound();}if(typeof o.zen==='boolean')setZen(o.zen);if(typeof o.find==='string'&&scene)scene.highlight={id:o.find,until:scene.time+5};applyWeather();persist();if(activePanel==='weather')renderWeather();return this.state();},
+  set(o={}){if(has(SEASONS,o.season))selectSeason(o.season);if(typeof o.followDate==='boolean'){settings.followDate=o.followDate;calendarStamp='';syncCalendar(new Date(),true);}if(['sunny','cloudy','rain','snow'].includes(o.weather)){settings.weather=o.weather;settings.autoWeather=false;weatherRequest++;}if(typeof o.night==='boolean')settings.night=o.night;if(typeof o.feedMode==='boolean')setFeedMode(o.feedMode);if(typeof o.soundOn==='boolean'){settings.soundOn=o.soundOn;syncSound();}if(typeof o.zen==='boolean')setZen(o.zen);if(typeof o.find==='string'&&scene)scene.highlight={id:o.find,until:scene.time+5};applyWeather();persist();if(activePanel==='weather')renderWeather();return this.state();},
   pause(value){setPausedState(value);return this.state();},
-  state(){return{season:settings.season,weather:settings.weather,night:settings.night,autoWeather:settings.autoWeather,feedMode,soundOn:panelMode?settings.soundOn:sound.active,paused};}
+  state(){return{season:settings.season,followDate:settings.followDate,plantCalendar:calendarState?{date:calendarState.date,label:calendarState.label,month:calendarState.month,progress:calendarState.progress,mode:calendarState.preview?'preview':'date'}:null,weather:settings.weather,night:settings.night,autoWeather:settings.autoWeather,feedMode,soundOn:panelMode?settings.soundOn:sound.active,paused};}
 };
 window.__pondReady=true;
 window.dispatchEvent(new Event('pond-ready'));

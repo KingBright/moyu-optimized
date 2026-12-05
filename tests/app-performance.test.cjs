@@ -67,6 +67,15 @@ test('resize事件合并到一帧，相同布局不重复重置场景，销毁�
   p.run('disposePage();disposePage()');assert.equal(p.raf.size,0);assert.equal(p.run('appDisposed'),true);
 });
 
+test('暂停时改变横竖屏仍重绘静止画面，画布不会保持清空后的黑屏',async()=>{
+  const p=page('corner');await new Promise(resolve=>setImmediate(resolve));
+  p.run('setPausedState(true)');const before=p.counts.frames;
+  p.run('innerWidth=390;innerHeight=844;resize()');
+  assert.equal(p.counts.frames,before+1);assert.equal(p.run('paused'),true);
+  assert.equal(p.run('simulation.fish.every(f=>!!f.spine)'),true);
+  p.run('disposePage()');
+});
+
 test('乌龟种类配置写入共用存档，新窗口保存可同步且不启动池塘渲染器',()=>{
   const p=page();p.context.saves=[];
   p.run("localStorage.setItem=(key,value)=>saves.push(JSON.parse(value));saveTurtles([{id:'test-turtle',variant:3,name:'小黄',size:.75}]);");

@@ -21,13 +21,15 @@ node "$ROOT/scripts/embed.mjs"
 
 # Package the current pond, never a stale copy: assets/ is rebuilt from the web sources every time.
 rm -rf assets && mkdir -p assets/assets
-for f in index.html app.js core.js art.js gl.js scene.js audio.js style.css; do cp "$ROOT/$f" assets/; done
+for f in index.html app.js core.js art.js gl.js scene.js audio.js calendar.js style.css; do cp "$ROOT/$f" assets/; done
 # Android gets 2560×1440 beds (scripts/prepare-mobile.py): the phone never needs 4K detail, and
 # the 4K copy would add ~60 MB of embedded base64 plus ~45 MB of stills to the APK.
 PYTHON="${PYTHON:-$(command -v python3)}"
 "$PYTHON" "$ROOT/scripts/prepare-mobile.py"
 cp "$ROOT"/build/mobile/stills/pond*.png "$ROOT"/assets/pond-*-thumb.jpg "$ROOT/assets/pond-data.js" "$ROOT/assets/audio-data.js" "$ROOT/assets/lotus-original.png" "$ROOT/assets/favicon.svg" assets/assets/
 cp "$ROOT/build/mobile/pond-bed.js" assets/assets/pond-bed.js
+mkdir -p assets/assets/pond-calendar
+cp "$ROOT/assets/pond-calendar/foundation.png" "$ROOT/assets/pond-calendar/manifest.js" "$ROOT/assets/pond-calendar/inline.js" "$ROOT"/assets/pond-calendar/plants-*.webp "$ROOT"/assets/pond-calendar/*-thumb.jpg assets/assets/pond-calendar/
 # The recordings already live inside audio-data.js; ship the attribution only, not the three wavs.
 mkdir -p assets/assets/audio && cp "$ROOT/assets/audio/SOURCES.md" assets/assets/audio/
 
