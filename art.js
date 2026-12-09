@@ -32,8 +32,8 @@
     comet: { tailType: 'long-single', length: 55, width: 7.2, peak: .37, front: .55, stalk: .23, tailRoot: -18, tailWidth: 12.2, tailBase: 2.1, tailNotch: -34, eyeX: 25.4, eye: 1.45, gillX: 20, scales: .85 },
     medaka: { tailType: 'rounded', length: 64, width: 4.35, peak: .28, front: .43, stalk: .3, tailRoot: -27, tailWidth: 6.5, tailBase: 1.3, tailNotch: -55, eyeX: 28, eye: .96, gillX: 23, scales: .5 },
     guppy: { tailType: 'fan', length: 44, width: 4.75, peak: .33, front: .5, stalk: .2, tailRoot: -7, tailWidth: 12.8, tailBase: 1.2, tailNotch: -56, eyeX: 28, eye: .9, gillX: 24, scales: .6 },
-    // Arowana: elongated body, deep shoulder, large overlapping scales and broad fan tail.
-    dragon: { tailType: 'arowana', length: 74, width: 8.15, peak: .46, front: .68, stalk: .16, tailRoot: -25, tailWidth: 13.6, tailBase: 2.8, tailNotch: -45, eyeX: 29.2, eye: 1.18, gillX: 21.2, scales: 1.42 }
+    // Arowana: very long, narrow body, only a slight shoulder, large overlapping scales and broad fan tail.
+    dragon: { tailType: 'arowana', length: 74, width: 5, peak: .46, front: .68, stalk: .16, tailRoot: -25, tailWidth: 13.6, tailBase: 2, tailNotch: -45, eyeX: 29.2, eye: .92, gillX: 21.2, scales: 1.42 }
   };
   // Half the body's width seen from above, at body x (nose +34 → tail root). A koi's head is a rounded wedge,
   // clearly narrower than the body; the body swells to its widest over the pectoral fins and front of the
@@ -45,12 +45,12 @@
     const end = t > .97 ? Math.sqrt(Math.max(0, 1 - ((t - .97) / .03) ** 2)) : 1;
     // Each species gets a different dorsal silhouette, not merely a different scale multiplier.
     if (shape === 'dragon') {
-      // Arowana: one continuous silhouette — a blunt prow eases into a full shoulder,
-      // stays buoyant through the middle, then narrows over a long distance into the
+      // Arowana: one continuous, slender silhouette — a blunt prow eases into only a slight
+      // shoulder, stays narrow through the middle, then narrows over a long distance into the
       // peduncle. Avoid multiplying several short ramps: that makes the flank read as
       // angular joints instead of a single elegant sweep.
-      const head = .3 + .7 * smooth(0, .3, t);
-      const shoulder = 1 + .1 * Math.exp(-(((t - .34) / .27) ** 2));
+      const head = .32 + .68 * smooth(0, .28, t);
+      const shoulder = 1 + .05 * Math.exp(-(((t - .34) / .27) ** 2));
       const taper = 1 - .77 * smooth(.48, .99, t);
       const waist = 1 - .035 * smooth(.72, .98, t);
       return W * head * shoulder * taper * waist * end;
@@ -361,10 +361,12 @@
       ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.beginPath(); ctx.moveTo(29.6, -1.2); ctx.quadraticCurveTo(32.6, -2.4, 34.2, -1.7); ctx.quadraticCurveTo(32.8, -.15, 30.1, .9);
       ctx.strokeStyle = dragonInk; ctx.lineWidth = .62; ctx.stroke();
+      const dw = x => halfWidth(x, L.girth, 'dragon');
       for (const s of [-1, 1]) {
         ctx.beginPath(); ctx.moveTo(32.4, s * 1.15); ctx.quadraticCurveTo(35.4, s * 2.1, 38.1, s * 3.65); ctx.quadraticCurveTo(39.1, s * 4.25, 39.8, s * 3.55);
         ctx.strokeStyle = L.kind === 'dragon-gold' ? 'rgba(86,55,22,.78)' : dragonInk; ctx.lineWidth = .48; ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(-20.5, s * 7.2); ctx.quadraticCurveTo(-13, s * 11.3, -3, s * 8.2); ctx.quadraticCurveTo(-8, s * 6.7, -20.5, s * 5.8); ctx.closePath();
+        // Long rear fins hug the slimmer flank, so they follow the body outline instead of fixed offsets.
+        ctx.beginPath(); ctx.moveTo(-20.5, s * (dw(-20.5) + 1.9)); ctx.quadraticCurveTo(-13, s * (dw(-13) + 3.5), -3, s * (dw(-3) - .5)); ctx.quadraticCurveTo(-8, s * (dw(-8) - 1.2), -20.5, s * (dw(-20.5) + .7)); ctx.closePath();
         ctx.fillStyle = `rgba(${L.kind === 'dragon-silver' ? '177,211,211' : L.kind === 'dragon-gold' ? '205,157,64' : '166,57,43'},.34)`; ctx.fill();
         ctx.strokeStyle = dragonInk; ctx.lineWidth = .24; ctx.stroke();
       }
