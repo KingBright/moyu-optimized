@@ -10,6 +10,7 @@ native/windows/obj/
 **/obj/
 # Local tools and system files
 .claude/
+.codebuddy/
 .build-tools/
 .manus/
 .work/
