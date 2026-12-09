@@ -188,7 +188,15 @@ gh auth login              # 首次使用时登录
 
 在 Windows 上手动打包时要注意：build-tools 里的 `aapt2.exe` 会把 APK 内的资源与 assets 条目写成 `assets\app.js` 这样的反斜杠路径，Android 按 `/` 解析，装上去会是一片空白。打包后需要把 ZIP 条目名里的 `\` 全部换成 `/`（保持 `resources.arsc` 不压缩），再做 `zipalign -f 4` 与 `apksigner sign`；`javac` 也要加 `-encoding UTF-8`。
 
-生成 `android/build/MoYu.apk`，并复制到 `dist/MoYu.apk`（需 `~/android-build` 下的 JDK 17、Android 构建工具、Node.js 与带 Pillow 的 Python，见脚本头部说明）。脚本每次都从当前网页源码重新拷贝资源，并沿用同一把签名密钥，新版本可直接覆盖安装，池塘里的锦鲤和设置都会保留。手机版底图由 `scripts/prepare-mobile.py` 从 4K 原图缩到 2560×1440：静态兜底存无损 PNG，`file://` 页面内嵌 JPEG（质量 90，约 0.5–1 MB/张），APK 合计约 32MB。直接放 4K 会让内嵌脚本涨到 60MB、每张解码位图约 33MiB，低端机容易内存溢出，而且多数手机的纹理上限只有 4096。现有按季加载、显卡纹理上限降采样和静态兜底保持不变。需要 Android 7.0（API 24）及以上。
+生成 `android/build/MoYu.apk`，并复制到 `dist/MoYu.apk`（需 `~/android-build` 下的 JDK 17、Android 构建工具、Node.js 与带 Pillow 的 Python，见脚本头部说明）。脚本每次都从当前网页源码重新拷贝资源，并沿用同一把签名密钥，新版本可直接覆盖安装，池塘里的锦鲤和设置都会保留。
+
+平板版使用独立包名 `com.bichi.koipond.tablet`，可与手机版同时安装；内置 4K 底图，并为大屏触控设备放大卡片、按钮和面板：
+
+```sh
+./scripts/build-android-tablet.sh
+```
+
+产物为 `dist/MoYu-1.2.9-Tablet.apk`。脚本在本机缺少 `~/android-build` 时使用仓库 `.build-tools/android` 下的 Windows 工具；发布时会自动作为 `MoYu-1.2.9-Tablet.apk` 上传到 GitHub Release。手机版底图由 `scripts/prepare-mobile.py` 从 4K 原图缩到 2560×1440：静态兜底存无损 PNG，`file://` 页面内嵌 JPEG（质量 90，约 0.5–1 MB/张），APK 合计约 32MB。直接放 4K 会让内嵌脚本涨到 60MB、每张解码位图约 33MiB，低端机容易内存溢出，而且多数手机的纹理上限只有 4096。现有按季加载、显卡纹理上限降采样和静态兜底保持不变。需要 Android 7.0（API 24）及以上。
 
 这是**手机桌面的动态壁纸**：池塘就在主屏幕（及系统允许时的锁屏）背景里游动，应用图标和小部件浮在水面上。
 

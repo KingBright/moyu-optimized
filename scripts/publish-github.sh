@@ -29,6 +29,9 @@ if [ "$found" = 0 ]; then
 fi
 cp "dist/MoYu-Windows-$VERSION.zip" "$OUT/MoYu-$VERSION-Windows.zip"
 cp "dist/MoYu.apk" "$OUT/MoYu-$VERSION-Android.apk"
+if [[ -f "dist/MoYu-$VERSION-Tablet.apk" ]]; then
+  cp "dist/MoYu-$VERSION-Tablet.apk" "$OUT/MoYu-$VERSION-Tablet.apk"
+fi
 cp "dist/MoYu-$VERSION.exe" "$OUT/MoYu-$VERSION.exe"
 (cd dist && zip -qr -X "$OUT/MoYu-$VERSION-Web.zip" index.html style.css core.js art.js gl.js scene.js audio.js app.js project.json assets -x '*.DS_Store')
 (cd "$OUT" && shasum -a 256 MoYu-* > SHA256SUMS.txt)
