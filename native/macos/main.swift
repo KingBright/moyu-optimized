@@ -202,8 +202,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   }
 
   /// True when a window lies under this screen point, so the click belongs to that window and not to the
-  /// desktop. The desktop picture and icons (below the normal window level) and the pond's own wallpaper and
-  /// click catcher are left out: they are the wallpaper itself, not something covering it.
+  /// desktop. The desktop picture and icons (below the normal window level), the pond's own wallpaper and
+  /// click catcher, and system chrome such as the Dock are left out: none of them is an app window covering
+  /// the wallpaper. A Dock window spans the entire screen at layer 20, so its bounds alone would claim every
+  /// desktop click and silently swallow the tap.
   private func windowCovers(_ point: NSPoint) -> Bool {
     guard let top = NSScreen.screens.first?.frame.maxY,
       let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
@@ -212,9 +214,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // CGWindow bounds measure from the top-left of the main screen, AppKit points from its bottom-left.
     let p = CGPoint(x: point.x, y: top - point.y)
     let ours = Set(wallpaper.flatMap { [$0.window.windowNumber, $0.overlay.windowNumber] })
+    return Self.windowCovers(p, in: list, excluding: ours)
+  }
+
+  /// The bare window test, kept separate so the self test can feed it a synthetic Dock window.
+  private static func windowCovers(_ p: CGPoint, in list: [[String: Any]], excluding ours: Set<Int>) -> Bool {
     for info in list {
       if ours.contains((info[kCGWindowNumber as String] as? NSNumber)?.intValue ?? -1) { continue }
       guard ((info[kCGWindowLayer as String] as? NSNumber)?.intValue ?? -1) >= 0 else { continue }
+      // The Dock's own window covers the whole screen but is not a window on top of the desktop.
+      if (info[kCGWindowOwnerName as String] as? String) == "Dock" { continue }
+      // An invisible window does not cover the click either, whatever its bounds say.
+      if let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, alpha < .01 { continue }
       guard let bounds = info[kCGWindowBounds as String] as? NSDictionary,
         let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary)
       else { continue }
@@ -626,6 +637,26 @@ extension AppDelegate {
     var original: [String: Any] = [:]
     var t0: [Double] = []
     let at = { (delay: Double, step: @escaping () -> Void) in steps.append((delay, step)) }
+
+    at(0.1) {
+      // A full-screen Dock window must never claim a desktop click; a real app window still does.
+      let rect = { (x: Int, y: Int, w: Int, h: Int) -> NSDictionary in
+        ["X": x, "Y": y, "Width": w, "Height": h] as NSDictionary
+      }
+      let window = { (owner: String, layer: Int, alpha: Double, bounds: NSDictionary) -> [String: Any] in
+        [kCGWindowNumber as String: NSNumber(value: 9001), kCGWindowOwnerName as String: owner,
+         kCGWindowLayer as String: NSNumber(value: layer), kCGWindowAlpha as String: NSNumber(value: alpha),
+         kCGWindowBounds as String: bounds]
+      }
+      let dock = window("Dock", 20, 1, rect(0, 0, 1920, 1080))
+      let invisible = window("SystemUIServer", 25, 0, rect(0, 0, 1920, 1080))
+      let app = window("Safari", 0, 1, rect(400, 300, 400, 300))
+      let p = CGPoint(x: 500, y: 400)
+      check(!Self.windowCovers(p, in: [dock], excluding: []), "a full-screen Dock window leaves desktop clicks through")
+      check(!Self.windowCovers(p, in: [invisible], excluding: []), "an invisible window leaves desktop clicks through")
+      check(Self.windowCovers(p, in: [dock, app], excluding: []), "a real app window still covers the desktop click")
+      check(!Self.windowCovers(p, in: [app], excluding: [9001]), "the pond's own window is not a cover")
+    }
 
     at(6) {
       let expectedPanes = self.screenMode == "multi" ? NSScreen.screens.count : 1
