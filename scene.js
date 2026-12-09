@@ -18,9 +18,9 @@
   const FLOATERS = [
     [110,365,124,'r',122],[981,94,97,'r',91],[1259,106,106,'r',104],
     [1638,812,92,'r',63],[1008,1041,66,'r',54],
-    [1128,225,34,'f',26],[1409,108,35,'f',39],[1783,577,31,'f',29],
-    [1186,558,14,'f',11],[1734,378,14,'f',10],
-    [1628,572,15,'f',10],[1719,585,14,'f',11],[888,924,13,'f',10]
+    [1128,225,34,'f',26],[1409,108,35,'f',39],
+    [1186,558,14,'f',11],
+    [1628,572,15,'f',10],[1719,585,14,'f',11]
   ].map(([x,y,rx,kind,ry=rx])=>[x*1.25,y*1.25,rx*1.25,kind,ry*1.25]);
   const seasonalFloaters = {
     spring:FLOATERS,
@@ -78,6 +78,8 @@
     const leaves = smoothstep(4, 18, r - b) * smoothstep(18, 38, g - b) * (1 - smoothstep(135, 175, g));
     return Math.max(petals, leaves) * smoothstep(65, 90, Math.max(r, g, b));
   }
+  // 水位抬高：水域多边形向外扩这么多设计像素（2560×1440 标注尺度），岸线随之向外退，水面盖住最靠水的岸沿。
+  const WATER_RISE = 16;
   function floatMask(width, height, season='spring', image) {
     const map=POND_MAPS[season]||POND_MAPS.spring,defs=floaterDefinitions(season);
     // 底图统一为 4K；遮罩按标注尺度取样即可（采样用归一化坐标），不必跟着放大。
@@ -89,6 +91,9 @@
     const path=points=>{ctx.beginPath();points.forEach(([u,v],i)=>i?ctx.lineTo(u*c.width,v*c.height):ctx.moveTo(u*c.width,v*c.height));ctx.closePath();};
     ctx.fillStyle='rgb(255,0,0)';ctx.fillRect(0,0,c.width,c.height);
     ctx.globalCompositeOperation='destination-out';path(map.water);ctx.fill();
+    // A higher waterline: grow the water outward by WATER_RISE design pixels. Rocks are redrawn dry below,
+    // so emergent stones still stand out of the water.
+    ctx.lineJoin='round';ctx.lineWidth=WATER_RISE*2*kx;ctx.stroke();
     ctx.globalCompositeOperation='source-over';
     for(const rock of map.rocks){path(rock);ctx.fill();}
     for (const f of defs) {
@@ -129,7 +134,7 @@
   // Caustics, glints, fish highlights and crisp shadows belong to sunlit water only; the renderer takes them away under cloud.
   const LOOKS = {
     sunny: { sunK: 1, bright: 1.02, sat: .85, tint: [1.02, 1, .96], caustic: .18, causticTint: [1, .97, .84], glint: .70, glintColor: [1, .96, .84], sky: [.86, .93, .94], skyK: .025, cloudCover: 0, cloudShade: 0, wave: .6, refract: 14, ripple: 9, shade: .085, shadow: .8, vignette: .26, water: [.34, .47, .4], moon: 0, mist: 0 },
-    cloudy: { sunK: .95, bright: .98, sat: .77, tint: [1, 1, 1.01], caustic: .16, causticTint: [1, .97, .88], glint: .60, glintColor: [1, .96, .86], sky: [.82, .87, .88], skyK: .05, cloudCover: .56, cloudShade: .46, wave: .7, refract: 14, ripple: 9, shade: .26, shadow: .78, vignette: .55, water: [.35, .46, .42], moon: 0, mist: 0 },
+    cloudy: { sunK: .95, bright: .98, sat: .84, tint: [1, 1, 1.01], caustic: .16, causticTint: [1, .97, .88], glint: .60, glintColor: [1, .96, .86], sky: [.82, .87, .88], skyK: .065, cloudCover: .56, cloudShade: .30, wave: .7, refract: 14, ripple: 9, shade: .26, shadow: .78, vignette: .40, water: [.35, .46, .42], moon: 0, mist: 0 },
     rain: { sunK: .4, bright: .76, sat: .56, tint: [.93, .98, 1.04], caustic: .035, causticTint: [.9, .95, 1], glint: .12, glintColor: [.9, .95, 1], sky: [.68, .74, .78], skyK: .13, cloudCover: 1, cloudShade: .08, wave: 1, refract: 15, ripple: 10, shade: .3, shadow: .5, vignette: .65, water: [.3, .39, .38], moon: 0, mist: .1 },
     snow: { sunK: .55, bright: .94, sat: .56, tint: [.99, 1.02, 1.07], caustic: .06, causticTint: [.95, .98, 1], glint: .28, glintColor: [.95, .98, 1], sky: [.9, .93, .96], skyK: .11, cloudCover: .75, cloudShade: .2, wave: .42, refract: 13, ripple: 8, shade: .22, shadow: .5, vignette: .5, water: [.4, .48, .48], moon: 0, mist: .04 }
   };
@@ -139,6 +144,20 @@
     if (weather === 'snow') Object.assign(l, { bright: .9 + .08 * snow, sat: .62 - .15 * snow, cloudCover: .6 + .4 * snow, skyK: .08 + .09 * snow, caustic: .07 * (1 - snow * .6), wave: .5 - .12 * snow, mist: .02 + .06 * snow });
     if (night) Object.assign(l, { sunK: l.sunK * .45, bright: l.bright * .46, sat: l.sat * .72, tint: [.64, .8, 1.14], caustic: l.caustic * .25, glint: .55, glintColor: [.7, .82, 1], sky: [.22, .3, .44], skyK: l.skyK * 1.3 + .04, wave: l.wave * 1.1, shadow: l.shadow * .35, cloudShade: l.cloudShade * .5, moon: weather === 'sunny' || weather === 'snow' ? 1 : .35, water: [.2, .3, .36], mist: l.mist * .6 });
     return l;
+  }
+  // 鱼池水面统一套用冬季鱼池的色调：岸边、植物、天空仍随各季与天气变化，只有水面使用冬季（雪天、默认雪量）
+  // 的饱和度、亮度与冷色。其它天气和夜晚按同一比例叠加，所以雨雪与夜色照常生效。
+  const WINTER_POND = lookFor('snow', false, .5, .5);
+  const POND_BASE = LOOKS.sunny;
+  // 水深：水面下的池底与鱼向池水的深色靠拢，鱼池读起来更深；数值越大水越深。
+  const POND_DEEP = .2;
+  function pondLook(look, season) {
+    if (season === 'winter') return { bright: look.bright, sat: look.sat, tint: look.tint };
+    return {
+      bright: look.bright * WINTER_POND.bright / POND_BASE.bright,
+      sat: look.sat * WINTER_POND.sat / POND_BASE.sat,
+      tint: look.tint.map((v, i) => v * WINTER_POND.tint[i] / POND_BASE.tint[i]),
+    };
   }
   // Age of the moon from a known new moon, so the reflection shows tonight's real phase.
   function moonPhase(date = new Date()) {
@@ -217,7 +236,7 @@
     headPos(w, h, scale) { const s = scale * this.size, d = (15.5 + 2.9 * this.neck + 15 * TURTLE_SPECIES[this.variant].headLength) * s; return [this.x * w + Math.cos(this.angle) * d, this.y * h + Math.sin(this.angle) * d]; }
     draw(R, w, h, scale, look) {
       const S = R.sprites, v = this.variant, s = scale * this.size * (1 + (.5 - this.depth) * .08), x = this.x * w, y = this.y * h, a = this.angle, c = Math.cos(a), si = Math.sin(a);
-      const fogA = .03 + this.depth * .3, fog = [look.water[0], look.water[1], look.water[2], fogA];
+      const fogA = .06 + this.depth * .4, fog = [look.water[0], look.water[1], look.water[2], fogA];
       const at = (lx, ly) => [x + (lx * c - ly * si) * s, y + (lx * si + ly * c) * s];
       const off = (6 + (1 - this.depth) * 26) * scale, dx = look.shadowDir[0] * off, dy = look.shadowDir[1] * off, sh = [0, 0, 0, .7 - (1 - this.depth) * .18], blur = [(1 - this.depth) * 1.1, 0, 0, 0];
       const part = (name, lx, ly, ang, flip) => {
@@ -652,6 +671,8 @@
       this.floaterDefs=floaterDefinitions(this.season);
       this.lotusDefs=this.floaterDefs.filter(f=>f[3]==='f'&&f[2]>25);
       const rnd=this.rnd,rank=f=>({r:0,l:1,f:f[2]>25?4:2,b:3})[f[3]];
+      // Flowers from the inlet are rare, so a fish only now and then gets one.
+      this.flowerInflow = 12 + rnd() * 16;
       this.drifters = driftDefs.map(d => ({ ...d, x: 0, y: 0, a: 0, vx: 0, vy: 0, flow: rnd() * TAU, aim: rnd() * TAU, turnIn: 5 + rnd() * 9, speed: 2.8 + rnd() * 2.8, spin: (rnd() - .5) * .12, phase: rnd() * TAU, visible: false }));
       this.floaters=this.floaterDefs.map(f=>({f,p:[rnd()*TAU,rnd()*TAU,rnd()*TAU,rnd()*TAU],sp:.8+rnd()*.4,seed:rnd(),snow:1,ja:0,jv:0,ox:0,oy:0,vx:0,vy:0,dx:0,dy:0})).sort((a,b)=>rank(a.f)-rank(b.f)||b.f[2]-a.f[2]);
       this.crabHomeDefs=this.season==='spring'&&!root.PondCalendar?.ready?CRAB_HOMES:this.floaterDefs.filter(f=>f[3]==='r').map(([x,y,rx,,ry])=>[x,y,rx*.6,ry*.6]);
@@ -1061,6 +1082,9 @@
       // Clouds sail right and a little down the screen at a pace that reads as moving without hurrying.
       const span = Math.max(this.w, this.h);
       Object.assign(this.look, { sun: [-.45, .45, .77], moonDisc: this.moonDisc || [0, 0, 1, 0], causticCell: this.causticCell || 80, cloudWind: [.021 * span, -.007 * span] });
+      // 水面单独按冬季鱼池的色调调色；环境（岸边、植物、天空）沿用上面的天气 look。
+      this.look.pond = pondLook(this.look, this.season);
+      this.look.pondDeep = POND_DEEP;
     }
     update(dt, settings) {
       this.time += dt;
@@ -1139,6 +1163,23 @@
       }
       // Detached flowers and leaves follow a slow changing current; ripples can nudge them.
       for (const p of this.drifters) if (p.visible) { this.driftParticle(p, dt, p.s); this.rememberDrifter(p); }
+      // Every so often a flower is carried in from the inlet. It rides the same current as the food,
+      // and only some of them become a random bite further out, so at most one is adrift at a time.
+      if (this.flowerInflow === undefined) this.flowerInflow = 18 + rnd() * 16;
+      this.flowerInflow -= dt;
+      if (this.flowerInflow <= 0) {
+        this.flowerInflow = 26 + rnd() * 30;
+        const defs = root.POND_DRIFTERS?.[this.season] || [];
+        if (defs.length && !this.sim.food.some(p => p.flower)) {
+          const d = defs[Math.floor(rnd() * defs.length)];
+          let [x, y] = this.R.imageToScreen(59 + (rnd() - .5) * 36, 785 + (rnd() - .5) * 170);
+          const safe = this.sim.habitat?.project(x, y, 8 * scale);
+          if (safe) [x, y] = safe;
+          const k = this.driftBasis?.k || scale;
+          const biteAt = rnd() < .7 ? 12 + rnd() * 24 : Infinity;
+          this.sim.feed(x, y, 1, { flower: true, sprite: d.sprite, s: k, life: 80, biteAt, drift: rnd() * TAU });
+        }
+      }
       if (this.petals.length < 2 && rnd() < dt * .015) {
         const lotus = this.lotusDefs.map(([x, y]) => this.R.imageToScreen(x, y)).filter(([x, y]) => x > -40 && x < w + 40 && y > -40 && y < h + 40), p0 = lotus.length ? lotus[Math.floor(rnd() * lotus.length)] : [rnd() * w, rnd() * h];
         const s=.8+rnd()*.5,r=12*s*scale,safe=this.sim.habitat.project(p0[0]+(rnd()-.5)*60,p0[1]+(rnd()-.5)*60,r);
@@ -1343,7 +1384,7 @@
     }
     koi(f, cell) {
       const R = this.R, look = this.look, s = fishSize(f) * this.sim.scale, pose = fishPose(f, s, this.pose), cx = f.x * this.w, cy = f.y * this.h;
-      const k = 1 - f.depth * .09, fogA = .05 + f.depth * .34, fog = [look.water[0], look.water[1], look.water[2], fogA];
+      const k = 1 - f.depth * .09, fogA = .09 + f.depth * .42, fog = [look.water[0], look.water[1], look.water[2], fogA];
       // The shadow lies on the bed: a fish near the bottom casts a dark, sharp one right beside it;
       // one cruising at the surface casts it further off, larger in blur and a little paler.
       const off = (6 + (1 - f.depth) * 30) * this.scale, dx = look.shadowDir[0] * off, dy = look.shadowDir[1] * off, sh = [0, 0, 0, .72 - (1 - f.depth) * .18], blur = [(1 - f.depth) * 1.1, 0, 0, 0];
@@ -1431,7 +1472,14 @@
       }
       const lit = [look.bright * look.tint[0], look.bright * look.tint[1], look.bright * look.tint[2]];
       for (const p of sim.food) {
-        const fade = Math.min(1, p.life / 2), pop = 1 + Math.max(0, .25 - p.age) * 1.6, s = scale * .72 * pop * (1 + Math.sin(this.time * 2 + p.drift) * .04);
+        const fade = Math.min(1, p.life / 2);
+        if (p.flower && R.sprites[p.sprite]) {
+          const s = p.s || scale, off = 2 * scale;
+          R.sprite('plantShadow', R.sprites[p.sprite], p.x + look.shadowDir[0] * off, p.y + look.shadowDir[1] * off, p.drift, s, s, [0, 0, 0, .24 * fade]);
+          R.sprite('surface', R.sprites[p.sprite], p.x, p.y, p.drift, s, s, [...lit, fade]);
+          continue;
+        }
+        const pop = 1 + Math.max(0, .25 - p.age) * 1.6, s = scale * .72 * pop * (1 + Math.sin(this.time * 2 + p.drift) * .04);
         R.sprite('shadow', R.sprites.dot, p.x + look.shadowDir[0] * 9 * scale, p.y + look.shadowDir[1] * 9 * scale, 0, s * .45, s * .45, [0, 0, 0, .5 * fade]);
         R.sprite('surface', R.sprites.pellet, p.x, p.y, p.drift, s, s, [...lit, fade]);
       }

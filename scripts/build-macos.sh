@@ -26,12 +26,10 @@ echo "  → $BUILT"
 echo "▸ Bundling web app…"
 cp "$ROOT/native/macos/Info.plist" "$CONTENTS/Info.plist"
 plutil -lint -s "$CONTENTS/Info.plist"
-for f in index.html app.js core.js art.js gl.js scene.js audio.js calendar.js style.css; do
+for f in index.html app.js core.js art.js gl.js scene.js audio.js style.css; do
   cp "$ROOT/$f" "$CONTENTS/Resources/$f"
 done
 cp "$ROOT"/assets/pond*runtime.png "$ROOT"/assets/pond-*-thumb.jpg "$ROOT/assets/pond-data.js" "$ROOT/assets/pond-bed.js" "$ROOT/assets/audio-data.js" "$ROOT/assets/lotus-original.png" "$ROOT/assets/drifting-flora.png" "$ROOT/assets/drifting-flora.json" "$ROOT/assets/favicon.svg" "$CONTENTS/Resources/assets/"
-mkdir -p "$CONTENTS/Resources/assets/pond-calendar"
-cp "$ROOT/assets/pond-calendar/foundation.png" "$ROOT/assets/pond-calendar/manifest.js" "$ROOT/assets/pond-calendar/inline.js" "$ROOT"/assets/pond-calendar/plants-*.webp "$ROOT"/assets/pond-calendar/*-thumb.jpg "$CONTENTS/Resources/assets/pond-calendar"/
 # Only the attribution: the recordings themselves are embedded in audio-data.js.
 mkdir -p "$CONTENTS/Resources/assets/audio"
 cp "$ROOT/assets/audio/SOURCES.md" "$CONTENTS/Resources/assets/audio/"

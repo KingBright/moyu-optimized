@@ -19,8 +19,6 @@ async function writeStable(file,data){
   }
 }
 const run=(script,maxBuffer)=>promisify(execFile)(python,[`${root}scripts/${script}`],{env:{...process.env,PYTHONIOENCODING:'utf-8'},maxBuffer});
-const {stdout:calendarLog}=await run('embed-calendar.py',4*1024*1024);
-console.log(calendarLog.trim());
 const {stdout}=await run('prepare-bed.py',4*1024*1024);
 console.log(stdout.trim());
 const {stdout:bedJson,stderr:bedLog}=await run('prepare-embed.py',64*1024*1024);

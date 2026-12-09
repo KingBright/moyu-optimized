@@ -29,11 +29,11 @@
   const FISH_FORMS = {
     koi: { tailType: 'forked', length: 64, width: 9.4, peak: .4, front: .55, stalk: .25, tailRoot: -24, tailWidth: 12, tailBase: 2.8, tailNotch: -43, eyeX: 25.8, eye: 1.2, gillX: 18.6, scales: 1 },
     fantail: { tailType: 'double-fan', length: 46, width: 12.2, peak: .4, front: .65, stalk: .18, tailRoot: -9, tailWidth: 13, tailBase: 3.2, tailNotch: -42, eyeX: 26.6, eye: 1.25, gillX: 19.5, scales: 1 },
-    comet: { tailType: 'long-single', length: 55, width: 7.2, peak: .37, front: .55, stalk: .23, tailRoot: -18, tailWidth: 12.2, tailBase: 2.1, tailNotch: -34, eyeX: 26.4, eye: 1.05, gillX: 20, scales: .85 },
+    comet: { tailType: 'long-single', length: 55, width: 7.2, peak: .37, front: .55, stalk: .23, tailRoot: -18, tailWidth: 12.2, tailBase: 2.1, tailNotch: -34, eyeX: 25.4, eye: 1.45, gillX: 20, scales: .85 },
     medaka: { tailType: 'rounded', length: 64, width: 4.35, peak: .28, front: .43, stalk: .3, tailRoot: -27, tailWidth: 6.5, tailBase: 1.3, tailNotch: -55, eyeX: 28, eye: .96, gillX: 23, scales: .5 },
     guppy: { tailType: 'fan', length: 44, width: 4.75, peak: .33, front: .5, stalk: .2, tailRoot: -7, tailWidth: 12.8, tailBase: 1.2, tailNotch: -56, eyeX: 28, eye: .9, gillX: 24, scales: .6 },
     // Arowana: elongated body, deep shoulder, large overlapping scales and broad fan tail.
-    dragon: { tailType: 'arowana', length: 74, width: 8.15, peak: .46, front: .68, stalk: .16, tailRoot: -25, tailWidth: 11.4, tailBase: 2.45, tailNotch: -45, eyeX: 29.2, eye: 1.18, gillX: 21.2, scales: 1.42 }
+    dragon: { tailType: 'arowana', length: 74, width: 8.15, peak: .46, front: .68, stalk: .16, tailRoot: -25, tailWidth: 13.6, tailBase: 2.8, tailNotch: -45, eyeX: 29.2, eye: 1.18, gillX: 21.2, scales: 1.42 }
   };
   // Half the body's width seen from above, at body x (nose +34 → tail root). A koi's head is a rounded wedge,
   // clearly narrower than the body; the body swells to its widest over the pectoral fins and front of the
@@ -66,9 +66,10 @@
       return W * head * dome * rear * belly * end;
     }
     if (shape === 'comet') {
-      // Comet goldfish: slim shoulder and a long, clean taper toward the single tail.
-      const head = .16 + .84 * smooth(0, .28, t);
-      return W * head * (1 - .34 * smooth(.4, .98, t)) * end;
+      // Comet goldfish: a round head, slim shoulder and a long, clean taper toward the single tail.
+      const head = .46 + .54 * smooth(0, .22, t);
+      const snout = t < .085 ? .42 + .58 * Math.sqrt(Math.max(0, 1 - ((.085 - t) / .085) ** 2)) : 1;
+      return W * head * snout * (1 - .38 * smooth(.42, .98, t)) * end;
     }
     if (shape === 'guppy') {
       // Guppy: tiny narrow trunk; the oversized tail should remain the dominant silhouette.
@@ -257,20 +258,21 @@
           const endX = tailType === 'double-fan' ? -52 - 4 * Math.sin(lobe * Math.PI * 3) + 12 * (1 - smooth(0, .14, lobe)) + 4 * smooth(.85, 1, lobe) + wob
             : tailType === 'fan' ? -56 + 6 * lobe * lobe + wob
             : tailType === 'rounded' ? -55 + 3 * lobe * lobe + wob
-            : tailType === 'long-single' ? -56 + 2.5 * lobe * lobe + wob
-            : tailType === 'arowana' ? -56 + 5 * Math.pow(lobe, 1.55) + wob
+            : tailType === 'long-single' ? -55 - 2.5 * Math.sin(lobe * Math.PI) + 4 * (1 - smooth(0, .18, lobe)) + wob
+            : tailType === 'arowana' ? -57 + 10 * Math.pow(lobe, 1.55) + wob
             : mix(form.tailNotch, -56, smooth(.04, .78, lobe)) + 2.5 * smooth(.85, 1, lobe) + wob;
           const edge = Math.min(span - ay, x - endX, tailRoot - x);
           if (edge > -.6) {
             const th = Math.atan2(y, -(x - tailRoot + 1)), ray = Math.pow(.5 + .5 * Math.cos(th * 43 + tailU * .5), 12), fold = .5 + .5 * Math.sin(th * 10 + tailU * 2);
             const rim = (1 - smooth(.2, 1.2, edge)) * smooth(.25, .6, tailU);
             const cleft = tailType === 'double-fan' ? mix(.18, 1, smooth(.25, 2.1, ay)) : 1;
-            const opacityTail = tailType === 'rounded' ? .22 : tailType === 'fan' ? .72 : tailType === 'long-single' ? .34 : tailType === 'arowana' ? .48 : .34;
+            const opacityTail = tailType === 'rounded' ? .22 : tailType === 'fan' ? .72 : tailType === 'long-single' ? .56 : tailType === 'arowana' ? .48 : .34;
             const rayStrength = tailType === 'rounded' ? .045 : tailType === 'arowana' ? .075 : .095;
             const a = clamp01((edge + .6) / 1.2) * (mix(.74, opacityTail, tailU) + ray * rayStrength + rim * .1 - fold * .045) * cleft;
             const base2 = clamp01(1 - (tailRoot - x) / 7), pedHi = ped[0] > 0 ? 1 : 0, pedSumi = ped[1] > 0;
             let f0 = finC[0], f1 = finC[1], f2 = finC[2];
             f0 = mix(f0, mix(base[0], hiC[0], pedHi), base2 * .8); f1 = mix(f1, mix(base[1], hiC[1], pedHi), base2 * .8); f2 = mix(f2, mix(base[2], hiC[2], pedHi), base2 * .8);
+            if (tailType === 'long-single') { f0 = Math.min(255, f0 * 1.05 + 10); f1 = Math.min(255, f1 * 1.04 + 7); f2 = Math.min(255, f2 + 3); }
             if (pedSumi) { f0 = mix(f0, sumiC[0], base2 * .7); f1 = mix(f1, sumiC[1], base2 * .7); f2 = mix(f2, sumiC[2], base2 * .7); }
             if (tailType === 'fan') {
               const lace = Math.pow(.5 + .5 * Math.cos(th * 35 + Math.sin(tailU * 20) * 1.8 + seed), 8) * smooth(.2, .4, tailU);
@@ -320,6 +322,25 @@
     const hg = ctx.createRadialGradient(25.5, -1.7, .5, 25.5, -1.7, 8); hg.addColorStop(0, 'rgba(255,247,221,.1)'); hg.addColorStop(1, 'rgba(255,247,221,0)');
     ctx.fillStyle = hg; ctx.fillRect(18, -9, 18, 18);
     ctx.lineCap = 'round';
+    if (L.pal.shape === 'fantail') {
+      // Ryukin's head wen: soft folds in the body's own colour, not a separate bright patch.
+      const bodyC = hex(L.pal.base), spotC = hex(L.pal.spot);
+      const wen = bodyC.map((c, i) => mix(c, spotC[i], .35));
+      const hi = wen.map((c, i) => mix(c, [255, 210, 165][i], .2));
+      const lo = wen.map((c, i) => mix(c, spotC[i], .35));
+      const rgba = (v, a) => `rgba(${v.map(Math.round).join(',')},${a})`;
+      const lobes = [[25.4, -2.6, 2.6, 2.5], [24.8, 0, 2.9, 2.8], [25.6, 2.8, 2.5, 2.4], [27.8, -1.6, 1.8, 1.6], [27.8, 1.7, 1.8, 1.6]];
+      for (let i = 0; i < lobes.length; i++) {
+        const [cx, cy, rx, ry] = lobes[i];
+        const lobe = ctx.createRadialGradient(cx - .7, cy - .7, .2, cx, cy, Math.max(rx, ry));
+        lobe.addColorStop(0, rgba(hi, .8)); lobe.addColorStop(.45, rgba(wen, .68)); lobe.addColorStop(1, rgba(lo, 0));
+        ctx.fillStyle = lobe; ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, (i % 2 ? -.2 : .2), 0, TAU); ctx.fill();
+      }
+      ctx.strokeStyle = rgba(lo, .3); ctx.lineWidth = .24;
+      ctx.beginPath(); ctx.moveTo(23.2, -2.6); ctx.quadraticCurveTo(25.6, -1.5, 27.6, -2.2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(23.2, 2.6); ctx.quadraticCurveTo(25.6, 1.5, 27.6, 2.2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(24.2, -3.8); ctx.quadraticCurveTo(26, 0, 24.2, 3.8); ctx.stroke();
+    }
     for (const s of [-1, 1]) {
       const gx = form.gillX, w1 = halfWidth(gx, L.girth, L.pal.shape), w2 = halfWidth(gx - 2.4, L.girth, L.pal.shape);
       ctx.beginPath(); ctx.moveTo(gx + .2, s * w1 * .42); ctx.quadraticCurveTo(gx - .4, s * w1 * .85, gx - 2.4, s * w2 * .99);
@@ -353,13 +374,15 @@
         ctx.beginPath(); ctx.moveTo(32.5, s * 1.9); ctx.quadraticCurveTo(33.8, s * 2.4, 34.5, s * 3.1);
         ctx.strokeStyle = dark ? 'rgba(135,153,137,.45)' : 'rgba(210,189,148,.65)'; ctx.lineWidth = .3; ctx.stroke();
       }
-      const ex = form.eyeX, er = form.eye, ey = s * (halfWidth(ex, L.girth, L.pal.shape) - er * .48);
+      const ex = form.eyeX, er = form.eye, bigEye = L.pal.shape === 'comet';
+      const ey = s * (halfWidth(ex, L.girth, L.pal.shape) - er * (bigEye ? .88 : .48));
       const ring = ctx.createRadialGradient(ex + .2 * er, ey - .1 * er, .05, ex, ey, er);
-      ring.addColorStop(0, '#182523'); ring.addColorStop(.46, '#101c1a'); ring.addColorStop(.6, L.kind === 'ogon' ? '#cead61' : dark ? '#8b9c7c' : '#b8a36a'); ring.addColorStop(.8, '#6c7457'); ring.addColorStop(1, 'rgba(51,65,50,.12)');
-      ctx.beginPath(); ctx.ellipse(ex, ey, er, er * .82, s * .2, 0, TAU); ctx.fillStyle = ring; ctx.fill();
+      ring.addColorStop(0, bigEye ? '#101b18' : '#182523'); ring.addColorStop(.46, '#101c1a'); ring.addColorStop(.6, L.kind === 'ogon' ? '#cead61' : dark ? '#8b9c7c' : '#b8a36a'); ring.addColorStop(.8, '#6c7457'); ring.addColorStop(1, 'rgba(51,65,50,.12)');
+      ctx.beginPath(); ctx.ellipse(ex, ey, er, er * (bigEye ? 1 : .82), s * (bigEye ? .08 : .2), 0, TAU); ctx.fillStyle = ring; ctx.fill();
       ctx.beginPath(); ctx.moveTo(ex - er, ey - s * .15 * er); ctx.quadraticCurveTo(ex, ey - s * er, ex + er, ey - s * .1 * er);
       ctx.strokeStyle = ink + '.32)'; ctx.lineWidth = small ? .16 : .25; ctx.stroke();
       ctx.beginPath(); ctx.arc(ex + .24 * er, ey - .22 * er, .19 * er, 0, TAU); ctx.fillStyle = 'rgba(255,250,226,.85)'; ctx.fill();
+      if (bigEye) { ctx.beginPath(); ctx.arc(ex - .3 * er, ey + .3 * er, .1 * er, 0, TAU); ctx.fillStyle = 'rgba(255,250,226,.55)'; ctx.fill(); }
     }
     ctx.restore();
     return c;

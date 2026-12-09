@@ -16,8 +16,6 @@
   <link rel="dns-prefetch" href="https://geocoding-api.open-meteo.com" />
   <link rel="stylesheet" href="style.css" />
   <script src="core.js" defer></script>
-  <script src="assets/pond-calendar/manifest.js" defer></script>
-  <script src="calendar.js" defer></script>
   <script src="art.js" defer></script>
   <script src="gl.js" defer></script>
   <script src="scene.js" defer></script>
@@ -28,7 +26,6 @@
     if(!/[?&]mode=panel\b/.test(location.search))document.write('<script src="assets/pond-data.js" defer><\/script>');
     /* file:// pages cannot upload an <img> to WebGL, so they take the inlined 4K PNG beds; http(s) loads the PNGs. */
     if(location.protocol==='file:'&&!/[?&]mode=panel\b/.test(location.search))document.write('<script src="assets/pond-bed.js" defer><\/script>');</script>
-  <script>if(location.protocol==='file:'&&!/[?&]mode=panel\b/.test(location.search))document.write('<script src="assets/pond-calendar/inline.js" defer><\/script>');</script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -36,7 +33,6 @@
     <div class="pond-bed" aria-hidden="true"></div>
     <div class="water-tint" aria-hidden="true"></div>
     <canvas id="world" tabindex="0" aria-label="交互池塘：点击水面投喂锦鲤，按空格在中央投喂"></canvas>
-    <canvas id="plant-decoration" aria-hidden="true"></canvas>
     <div class="vignette" aria-hidden="true"></div>
     <canvas id="labels" aria-hidden="true"></canvas>
     <aside class="weather-card ui" aria-label="池塘显示与控制">

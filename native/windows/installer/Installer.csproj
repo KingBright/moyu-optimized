@@ -14,7 +14,7 @@
     <RootNamespace>MoYu.Installer</RootNamespace>
     <ApplicationIcon>..\AppIcon.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>1.2.8</Version>
+    <Version>1.2.9</Version>
     <Product>MoYu</Product>
     <AssemblyTitle>MoYu安装程序</AssemblyTitle>
     <Description>MoYu Windows 安装程序</Description>

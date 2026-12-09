@@ -10,7 +10,7 @@
     { name: '纯红', base: '#cb3025', spot: '#cb3025', fin: '#c9382c', kind: 'benigoi' },
     // Append varieties so palette numbers in existing ponds retain their original appearance.
     { name: '琉金', base: '#e9792c', spot: '#e15d25', fin: '#ef9952', kind: 'ryukin', species: 'goldfish', shape: 'fantail', scale: .5, pace: .76, note: '圆润短身，宽大的双叶扇尾' },
-    { name: '红白草金', base: '#f2e8d5', spot: '#e3542b', fin: '#f1ba87', kind: 'comet', species: 'goldfish', shape: 'comet', scale: .5, note: '修长身形，轻盈舒展的长尾' },
+    { name: '红白草金', base: '#f9cf87', spot: '#e05a24', fin: '#ffcd85', kind: 'comet', species: 'goldfish', shape: 'comet', scale: .5, note: '修长身形，明亮大眼，轻盈舒展的长尾' },
     { name: '橙红青鳉', base: '#e8a342', spot: '#dd852c', fin: '#e9ca8b', kind: 'medaka-orange', species: 'medaka', shape: 'medaka', scale: .44, pace: 1.2, note: '小巧纤细，橙金色背脊与透明尾鳍' },
     { name: '白金青鳉', base: '#cadde0', spot: '#e1edf0', fin: '#cbdfe3', kind: 'medaka-platinum', species: 'medaka', shape: 'medaka', scale: .44, pace: 1.2, note: '银蓝色细身，背上闪着一道柔光' },
     { name: '蓝礼服孔雀', base: '#adbfc1', spot: '#258fbd', second: '#172e44', fin: '#328dbb', kind: 'guppy-blue', species: 'guppy', shape: 'guppy', scale: .46, pace: 1.08, note: '雄鱼细身，深色后躯，蓝色三角扇尾带细斑' },
@@ -31,7 +31,7 @@
     // while moving the wave toward the tail. ampGain controls how much the caudal beat grows under effort.
     koi: { rigid: 5, bend: .17, start: .27, envelope: 2, amplitude: 6.4, wave: 4.6, baseHz: .22, speedHz: 2, effortHz: .35, maxHz: 4, previewHz: 1.1, tailJoint: 11, pelvic: 8, finScale: 1, finStyle: 'koi', speedMul: 1, turnGain: 2, maxTurn: 1.3, response: 4, ampFloor: .08, ampGain: .82, turnAmp: .28 },
     fantail: { rigid: 8, bend: .11, start: .5, envelope: 1.55, amplitude: 7.1, wave: 3.2, baseHz: .24, speedHz: 1.55, effortHz: .35, maxHz: 3.7, previewHz: 1.05, tailJoint: 8, pelvic: 7, finScale: 1, finStyle: 'round', speedMul: .64, turnGain: 1.45, maxTurn: 1, response: 3.2, ampFloor: .06, ampGain: .92, turnAmp: .22 },
-    comet: { rigid: 5, bend: .16, start: .3, envelope: 2.1, amplitude: 6.8, wave: 4.4, baseHz: .28, speedHz: 2.35, effortHz: .42, maxHz: 4.8, previewHz: 1.25, tailJoint: 9, pelvic: 8, finScale: .9, finStyle: 'long', speedMul: 1.08, turnGain: 2.35, maxTurn: 1.7, response: 4.5, ampFloor: .09, ampGain: .9, turnAmp: .3 },
+    comet: { rigid: 5, bend: .16, start: .3, envelope: 2.1, amplitude: 6.8, wave: 4.4, baseHz: .28, speedHz: 2.35, effortHz: .42, maxHz: 4.8, previewHz: 1.25, tailJoint: 9, pelvic: 8, finScale: .9, finStyle: 'round', speedMul: 1.08, turnGain: 2.35, maxTurn: 1.7, response: 4.5, ampFloor: .09, ampGain: .9, turnAmp: .3 },
     medaka: { rigid: 6, bend: .13, start: .48, envelope: 2.35, amplitude: 3.5, wave: 5.6, baseHz: .62, speedHz: 3.3, effortHz: .7, maxHz: 6.8, previewHz: 2, tailJoint: 11, pelvic: 8, finScale: .38, finStyle: 'small', speedMul: 1.18, turnGain: 3.4, maxTurn: 2.2, response: 5.4, ampFloor: .1, ampGain: .58, turnAmp: .22 },
     guppy: { rigid: 6, bend: .1, start: .54, envelope: 1.75, amplitude: 3.1, wave: 4.6, baseHz: .58, speedHz: 3.1, effortHz: .62, maxHz: 6.2, previewHz: 1.8, tailJoint: 7, pelvic: 6, finScale: .36, finStyle: 'pointed', speedMul: 1.32, turnGain: 3.8, maxTurn: 2.8, response: 6, ampFloor: .12, ampGain: .58, turnAmp: .25 },
     dragon: { rigid: 8, bend: .055, start: .56, envelope: 1.7, amplitude: 2.35, wave: 2.8, baseHz: .18, speedHz: 1.35, effortHz: .22, maxHz: 2.7, previewHz: .82, tailJoint: 9, pelvic: 7, finScale: .82, finStyle: 'dragon', speedMul: .72, turnGain: 1.25, maxTurn: .9, response: 2.8, ampFloor: .045, ampGain: .52, turnAmp: .12 }
@@ -96,23 +96,32 @@
       [231,389],[234,363],[228,335],[216,305],[224,275],
       [283,321],[329,337],[405,348],[459,331],[509,294],[535,231],[569,205],
       [620,177],[686,181],[741,160],[794,166],[848,189],[898,192],[944,216],
-      [988,221],[1022,244],[1021,290],[1046,323],[1094,341],[1159,350],
-      [1234,337],[1282,294],[1311,240],[1334,198],[1365,150],[1375,80],[1350,0],
+      [988,221],[1022,244],[1021,290],[1046,323],[1094,341],
+      // 右上角青苔石一段：多边形比目标水线向水域侧偏 12.8 guide px，
+      // 这样 floatMask 的 16 设计像素外扩正好把水线推回到石头边与延岸线上。
+      [1162,339],[1183,338],[1198,335],[1215,326],[1227,316],[1256,268],[1271,230],
+      [1296,233],[1324,230],[1343,223],[1369,203],[1380,186],[1384,175],[1384,155],
+      [1379,139],[1378,119],[1375,80],[1350,0],
       [2048,0],[2048,655],[1975,661],[1900,662],[1820,695],[1770,721],
-      [1705,730],[1644,724],[1615,731],[1590,743],[1568,768],[1550,798],
-      [1540,824],[1505,837],[1467,850],[1427,865],[1388,880],[1352,900],
-      [1321,924],[1299,950],[1281,980],[1274,1008],[1279,1035],
-      [1290,1054],[1270,1080],[1236,1070],
-      [1200,1057],[1160,1049],[1120,1053],[1090,1070],[1068,1104],[1058,1152],
-      [490,1152],[481,1120],[470,1090],[453,1050],[427,1033],[411,1065],
-      [370,1055],[322,1019],[314,982],[279,968],[273,938],[227,921],
+      [1705,730],[1644,724],
+      // 池底右下一段：同样向水域侧偏 12.8 guide px，由 floatMask 的 16 设计像素外扩推回红线上。
+      // 两处钩角（(1564,843) 与 (1286,1079)）是红线自带的尖角，保留为短边。
+      [1608,732],[1574,750],[1565,759],[1552,777],[1543,798],[1542,829],
+      [1551,845],[1545,845],[1524,843],[1477,846],[1405,864],[1369,879],
+      [1309,895],[1298,901],[1277,921],[1261,944],[1257,962],[1259,1005],
+      [1264,1031],[1272,1056],[1280,1068],[1230,1046],
+      [1140,1045],[1100,1052],[1082,1060],[1066,1078],[1052,1113],[1048,1138],
+      // 沿画面底边回到左岸；底边在两条红线之间仍是水面。
+      [1046,1152],[681,1152],
+      // 池底左下一段：(681,1152) 是左岸红线末端偏移线与底边的交点。
+      [630,1137],[623,1135],[605,1120],[590,1113],[497,1077],[443,1046],
+      [409,1036],[380,1021],[302,997],
+      [279,968],[273,938],[227,921],
       [203,895],[152,887],[115,861],[82,832],[67,804],[33,770],[0,749]
     ].map(mapPoint),
-    // The small moss-covered stone near the bottom is above water; pebbles seen
-    // through the water elsewhere are part of the pond bed and remain swimmable.
-    rocks:[[[955,1024],[965,1007],[985,998],[1004,999],[1026,1008],
-      [1043,1026],[1058,1048],[1055,1067],[1037,1082],[1015,1087],
-      [993,1079],[974,1066],[958,1046]] .map(mapPoint)]
+    // 春图底部那块青苔石不再露出水面：它和透过水看到的卵石一样属于池底，
+    // 池中不再出现干块。其它季节仍各自标注自己的石头。
+    rocks:[]
   };
   // Each seasonal painting has its own shoreline and emergent stones. Trace
   // the water-contact contour (especially the protruding lower-right boulders),
@@ -440,14 +449,14 @@
       this.food=this.food.filter(p=>this.isWater(p.x,p.y,4));
       for(const p of this.food)p.feedGoal=null;
     }
-    feed(x,y,count=9) {
+    feed(x,y,count=9,template=null) {
       if(this.food.length >= 180||!this.isWater(x,y,4)) return false;
       const before=this.food.length;
       for(let i=0;i<count && this.food.length<180;i++){
         const a=this.random()*TAU,r=Math.sqrt(this.random())*24;
         let px=clamp(x+Math.cos(a)*r,4,this.width-4),py=clamp(y+Math.sin(a)*r,4,this.height-4);
         if(!this.isWater(px,py,4)){px=x;py=y;}
-        this.food.push({x:px,y:py,life:25,age:0,drift:this.random()*6,vx:Math.cos(a)*r*.8,vy:Math.sin(a)*r*.8,eaten:false});
+        this.food.push({x:px,y:py,life:25,age:0,drift:this.random()*6,vx:Math.cos(a)*r*.8,vy:Math.sin(a)*r*.8,eaten:false,...(template||{})});
       }
       return this.food.length>before;
     }
@@ -480,6 +489,8 @@
       for(const p of this.food){
         p.life-=dt;p.age+=dt;const k=Math.exp(-dt*1.8);p.vx*=k;p.vy*=k;
         let vx=p.vx+Math.sin(this.time*.35+p.drift)*1.2,vy=p.vy+Math.cos(this.time*.29+p.drift*1.3)*1.2;
+        // A flower carried in from the inlet keeps drifting right instead of settling like a pellet.
+        if(p.flower){vx+=10*this.scale;vy+=Math.sin(this.time*.2+p.drift)*1.6*this.scale;}
         // Pellets near a rock float gently toward a place where a koi can get
         // its mouth to them while its entire body remains in the water.
         if(this.habitat&&!this.isWater(p.x,p.y,feedingMargin)){
@@ -547,7 +558,7 @@
       // A pellet lying closer to the bank than her mouth can reach is not food yet: it is still drifting
       // out to open water. Lunging at it only pinned her against the shore frame after frame.
       const mouthRoom=this.fishMargin(f)-BODY.nose*s-Math.max(6,7*s);
-      for(const p of this.food){if(p.eaten||(this.habitat&&!this.foodIsWater(p,mouthRoom)))continue;const d=Math.hypot(p.x-mx,p.y-my);if(d<fd&&d<reach&&p.age>f.react+d/650){fd=d;food=p;}}
+      for(const p of this.food){if(p.eaten||(this.habitat&&!this.foodIsWater(p,mouthRoom)))continue;const d=Math.hypot(p.x-mx,p.y-my),rch=p.flower?reach*.42:reach,wait=p.flower?(p.biteAt??8):0;if(d<fd&&d<rch&&p.age>f.react+wait+d/650){fd=d;food=p;}}
       // Anything unreachable by the bank is dropped for a moment after she bumps into it.
       f.foodCooldown=Math.max(0,(f.foodCooldown||0)-dt);
       if(f.foodCooldown>0)food=null;
@@ -563,7 +574,7 @@
         if(d<BODY.nose*s*1.15&&err>.6){gx=cos;gy=sin;want=.7*L;}
         // Enough separation that a crowd around one pellet does not fuse into a blob at the bank.
         turnGain=4.5;maxTurn=3.4;sepW=1.5;boundW=.8;f.depthGoal=.04;
-        if(fd<Math.max(6,7*s)){food.eaten=true;f.eaten++;this.totalEaten++;this.dayEaten=(this.dayEaten||0)+1;f.lastMeal=Date.now();this.events.push({type:'eat',x:food.x,y:food.y,fish:f});}
+        if(fd<Math.max(6,7*s)){food.eaten=true;f.eaten++;this.totalEaten++;this.dayEaten=(this.dayEaten||0)+1;f.lastMeal=Date.now();this.events.push({type:'eat',x:food.x,y:food.y,fish:f,flower:!!food.flower});}
       } else {
         f.goalTime-=dt;
         if(!f.goal||f.goalTime<=0||Math.hypot(f.goal.x*w-x,f.goal.y*h-y)<L*1.3)this.pickGoal(f);

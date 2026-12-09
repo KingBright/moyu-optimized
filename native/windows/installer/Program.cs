@@ -321,7 +321,7 @@ internal sealed class InstallerForm : Form
         using RegistryKey key = Registry.CurrentUser.CreateSubKey(UninstallKey);
         if (key == null) return;
         key.SetValue("DisplayName", AppName);
-        // The assembly version is the product version (1.2.8 today); a literal here went stale once already.
+        // The assembly version is the product version (1.2.9 today); a literal here went stale once already.
         key.SetValue("DisplayVersion", Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0");
         key.SetValue("Publisher", "MoYu");
         key.SetValue("InstallLocation", destination);

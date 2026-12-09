@@ -56,6 +56,20 @@ test('孔雀鱼大扇尾、青鳉圆截尾，不沿用鲤鱼的深分叉尾',()=
   assert.equal(finAlpha('medaka-orange',-45,8),0,'青鳉透明尾的横向宽度应明显小于孔雀鱼');
 });
 
+test('龙鱼尾鳍宽圆，不是鲤鱼深叉或平切扇形',()=>{
+  function finAlpha(kind,x,y){
+    const palette=core.PALETTES.findIndex(p=>p.kind===kind),l=art.fishLayers(palette,42,4);
+    const px=Math.floor((x-core.BODY.left)*4),py=Math.floor((y+core.BODY.half)*4);
+    return l.fin.data[(py*l.W+px)*4+3];
+  }
+  for(const kind of ['dragon-red','dragon-gold','dragon-silver']){
+    assert.ok(finAlpha(kind,-50,0)>100,`${kind} 尾鳍中央连贯`);
+    assert.ok(finAlpha(kind,-48,11)>100,`${kind} 尾鳍外缘圆顺`);
+    assert.equal(finAlpha(kind,-50,12),0,`${kind} 尾鳍不越过圆形边界`);
+  }
+  assert.equal(finAlpha('kohaku',-50,0),0,'鲤鱼深叉尾中央留空');
+});
+
 for(const [p,palette]of added)test(`${p.name}：按自身比例游动、吃食和成长，口部与脊柱不会按锦鲤尺寸错位`,()=>{
   const f={...core.createFish(0,core.randomSeed(12)),palette,size:.7,baseSize:.7,x:.5,y:.5,angle:0};
   const sim=new core.PondSimulation([f],1200,800,core.randomSeed(23));
