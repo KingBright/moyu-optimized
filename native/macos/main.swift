@@ -184,9 +184,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   // observes it without consuming it, so Finder and the foreground application keep their normal click;
   // the pond receives the same point as a tap and decides whether it is water, a rock, or the bank.
   private func handleDesktopClick(at mouse: NSPoint) {
-    // The monitor also sees clicks inside other applications. Only Finder's desktop is a
-    // wallpaper surface; never turn a click in Chrome, an editor, or another app into fish food.
-    guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" else { return }
+    // Do not use frontmostApplication here. On macOS 27 the desktop can report Finder, Dock,
+    // or this accessory app depending on Spaces and desktop widgets, even for the same bare
+    // desktop point. The window-list test below is the reliable boundary: real app windows are
+    // rejected, while an uncovered desktop point is forwarded to the pond.
     // Finder being in front says nothing about the click: its folder windows (and the pond's own
     // interactive window) lie over the wallpaper too. Only an uncovered strip of the desktop is a tap.
     guard !windowCovers(mouse) else { return }
@@ -219,13 +220,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
   /// The bare window test, kept separate so the self test can feed it a synthetic Dock window.
   private static func windowCovers(_ p: CGPoint, in list: [[String: Any]], excluding ours: Set<Int>) -> Bool {
+    let desktopIconLayer = Int(CGWindowLevelForKey(.desktopIconWindow))
     for info in list {
       if ours.contains((info[kCGWindowNumber as String] as? NSNumber)?.intValue ?? -1) { continue }
-      guard ((info[kCGWindowLayer as String] as? NSNumber)?.intValue ?? -1) >= 0 else { continue }
+      let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue ?? -1
+      guard layer >= 0 else { continue }
       // The Dock's own window covers the whole screen but is not a window on top of the desktop.
-      if (info[kCGWindowOwnerName as String] as? String) == "Dock" { continue }
+      let owner = (info[kCGWindowOwnerName as String] as? String) ?? ""
+      // CGWindowOwnerName is localized: on a Chinese macOS it is "程序坞", not "Dock".
+      if owner == "Dock" || owner == "程序坞" { continue }
+      // macOS 27 reports Finder's desktop/icon surface in the window list even with
+      // .excludeDesktopElements. It is the desktop below the MoYu catcher, not a file window;
+      // ignoring only Finder windows at/above the icon layer preserves normal Finder folders.
+      if owner == "Finder" && layer >= desktopIconLayer { continue }
       // An invisible window does not cover the click either, whatever its bounds say.
-      if let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, alpha < .01 { continue }
+      if let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, alpha < 0.01 { continue }
       guard let bounds = info[kCGWindowBounds as String] as? NSDictionary,
         let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary)
       else { continue }
@@ -649,10 +658,12 @@ extension AppDelegate {
          kCGWindowBounds as String: bounds]
       }
       let dock = window("Dock", 20, 1, rect(0, 0, 1920, 1080))
+      let localizedDock = window("程序坞", 20, 1, rect(0, 0, 1920, 1080))
       let invisible = window("SystemUIServer", 25, 0, rect(0, 0, 1920, 1080))
       let app = window("Safari", 0, 1, rect(400, 300, 400, 300))
       let p = CGPoint(x: 500, y: 400)
       check(!Self.windowCovers(p, in: [dock], excluding: []), "a full-screen Dock window leaves desktop clicks through")
+      check(!Self.windowCovers(p, in: [localizedDock], excluding: []), "a localized Dock window leaves desktop clicks through")
       check(!Self.windowCovers(p, in: [invisible], excluding: []), "an invisible window leaves desktop clicks through")
       check(Self.windowCovers(p, in: [dock, app], excluding: []), "a real app window still covers the desktop click")
       check(!Self.windowCovers(p, in: [app], excluding: [9001]), "the pond's own window is not a cover")

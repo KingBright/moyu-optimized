@@ -66,9 +66,10 @@
   // between petals, leaves and twigs. These bounds are UVs, independent of the 4K image size.
   const CANOPIES = {
     spring: [[.64,0],[1,0],[1,.61],[.92,.61],[.82,.55],[.82,.43],[.85,.33],[.73,.25],[.68,.18]],
-    summer: [[.64,0],[1,0],[1,.57],[.94,.57],[.83,.45],[.82,.3],[.72,.25],[.68,.17]],
-    autumn: [[.64,0],[1,0],[1,.61],[.93,.61],[.83,.48],[.82,.33],[.73,.25],[.68,.18]],
-    winter: [[.64,0],[1,0],[1,.49],[.94,.49],[.86,.32],[.74,.25],[.68,.18]]
+    // The upper-right water opening is shared with spring; seasonal differences belong below the common shoreline.
+    summer: [[.64,0],[1,0],[1,.61],[.92,.61],[.82,.55],[.82,.43],[.85,.33],[.73,.25],[.68,.18]],
+    autumn: [[.64,0],[1,0],[1,.61],[.92,.61],[.82,.55],[.82,.43],[.85,.33],[.73,.25],[.68,.18]],
+    winter: [[.64,0],[1,0],[1,.61],[.92,.61],[.82,.55],[.82,.43],[.85,.33],[.73,.25],[.68,.18]]
   };
   function canopyAlpha(r, g, b, season) {
     const winter = season === 'winter', autumn = season === 'autumn', warm = r - (g + b) * .5;
@@ -133,7 +134,7 @@
   // cloudCover: share of the pond under drifting cloud shadow (1 = overcast); cloudShade: how much a cloud's shadow dims.
   // Caustics, glints, fish highlights and crisp shadows belong to sunlit water only; the renderer takes them away under cloud.
   const LOOKS = {
-    sunny: { sunK: 1, bright: 1.02, sat: .85, tint: [1.02, 1, .96], caustic: .18, causticTint: [1, .97, .84], glint: .70, glintColor: [1, .96, .84], sky: [.86, .93, .94], skyK: .025, cloudCover: 0, cloudShade: 0, wave: .6, refract: 14, ripple: 9, shade: .085, shadow: .8, vignette: .26, water: [.34, .47, .4], moon: 0, mist: 0 },
+    sunny: { sunK: 1, bright: 1.02, sat: .85, tint: [1.02, 1, .96], caustic: .18, causticTint: [1, .97, .84], glint: .70, glintColor: [1, .96, .84], sky: [.86, .93, .94], skyK: 0, cloudCover: 0, cloudShade: 0, wave: .6, refract: 1, ripple: 9, shade: .03, shadow: .8, vignette: 0, water: [.34, .47, .4], moon: 0, mist: 0 },
     cloudy: { sunK: .95, bright: .98, sat: .84, tint: [1, 1, 1.01], caustic: .16, causticTint: [1, .97, .88], glint: .60, glintColor: [1, .96, .86], sky: [.82, .87, .88], skyK: .065, cloudCover: .56, cloudShade: .30, wave: .7, refract: 14, ripple: 9, shade: .26, shadow: .78, vignette: .40, water: [.35, .46, .42], moon: 0, mist: 0 },
     rain: { sunK: .4, bright: .76, sat: .56, tint: [.93, .98, 1.04], caustic: .035, causticTint: [.9, .95, 1], glint: .12, glintColor: [.9, .95, 1], sky: [.68, .74, .78], skyK: .13, cloudCover: 1, cloudShade: .08, wave: 1, refract: 15, ripple: 10, shade: .3, shadow: .5, vignette: .65, water: [.3, .39, .38], moon: 0, mist: .1 },
     snow: { sunK: .55, bright: .94, sat: .56, tint: [.99, 1.02, 1.07], caustic: .06, causticTint: [.95, .98, 1], glint: .28, glintColor: [.95, .98, 1], sky: [.9, .93, .96], skyK: .11, cloudCover: .75, cloudShade: .2, wave: .42, refract: 13, ripple: 8, shade: .22, shadow: .5, vignette: .5, water: [.4, .48, .48], moon: 0, mist: .04 }
@@ -150,7 +151,7 @@
   const WINTER_POND = lookFor('snow', false, .5, .5);
   const POND_BASE = LOOKS.sunny;
   // 水深：水面下的池底与鱼向池水的深色靠拢，鱼池读起来更深；数值越大水越深。
-  const POND_DEEP = .2;
+  const POND_DEEP = 0;
   function pondLook(look, season) {
     if (season === 'winter') return { bright: look.bright, sat: look.sat, tint: look.tint };
     return {
@@ -236,7 +237,7 @@
     headPos(w, h, scale) { const s = scale * this.size, d = (15.5 + 2.9 * this.neck + 15 * TURTLE_SPECIES[this.variant].headLength) * s; return [this.x * w + Math.cos(this.angle) * d, this.y * h + Math.sin(this.angle) * d]; }
     draw(R, w, h, scale, look) {
       const S = R.sprites, v = this.variant, s = scale * this.size * (1 + (.5 - this.depth) * .08), x = this.x * w, y = this.y * h, a = this.angle, c = Math.cos(a), si = Math.sin(a);
-      const fogA = .06 + this.depth * .4, fog = [look.water[0], look.water[1], look.water[2], fogA];
+      const fogA = .01 + this.depth * .04, fog = [look.water[0], look.water[1], look.water[2], fogA];
       const at = (lx, ly) => [x + (lx * c - ly * si) * s, y + (lx * si + ly * c) * s];
       const off = (6 + (1 - this.depth) * 26) * scale, dx = look.shadowDir[0] * off, dy = look.shadowDir[1] * off, sh = [0, 0, 0, .7 - (1 - this.depth) * .18], blur = [(1 - this.depth) * 1.1, 0, 0, 0];
       const part = (name, lx, ly, ang, flip) => {
@@ -1384,7 +1385,7 @@
     }
     koi(f, cell) {
       const R = this.R, look = this.look, s = fishSize(f) * this.sim.scale, pose = fishPose(f, s, this.pose), cx = f.x * this.w, cy = f.y * this.h;
-      const k = 1 - f.depth * .09, fogA = .09 + f.depth * .42, fog = [look.water[0], look.water[1], look.water[2], fogA];
+      const k = 1 - f.depth * .09, fogA = .01 + f.depth * .05, fog = [look.water[0], look.water[1], look.water[2], fogA];
       // The shadow lies on the bed: a fish near the bottom casts a dark, sharp one right beside it;
       // one cruising at the surface casts it further off, larger in blur and a little paler.
       const off = (6 + (1 - f.depth) * 30) * this.scale, dx = look.shadowDir[0] * off, dy = look.shadowDir[1] * off, sh = [0, 0, 0, .72 - (1 - f.depth) * .18], blur = [(1 - f.depth) * 1.1, 0, 0, 0];
