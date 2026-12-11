@@ -19,7 +19,6 @@ final class WallpaperWindow: NSWindow {
 // hands each event to the wallpaper page. Both windows cover the same screen, so points carry over unchanged.
 final class ClickCatcher: NSView {
   weak var target: WKWebView?
-  var onRelease: (() -> Void)?
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
@@ -36,7 +35,7 @@ final class ClickCatcher: NSView {
     deliver(web, event)
   }
   override func mouseDown(with e: NSEvent) { relay(e) { $0.mouseDown(with: $1) } }
-  override func mouseUp(with e: NSEvent) { relay(e) { $0.mouseUp(with: $1) }; onRelease?() }
+  override func mouseUp(with e: NSEvent) { relay(e) { $0.mouseUp(with: $1) } }
   override func mouseDragged(with e: NSEvent) { relay(e) { $0.mouseDragged(with: $1) } }
   override func mouseMoved(with e: NSEvent) { relay(e) { $0.mouseMoved(with: $1) } }
   override func rightMouseDown(with e: NSEvent) {}
@@ -75,7 +74,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   private var settingsWindow: NSWindow?
   private var settingsView: WKWebView?
   private var statusItem: NSStatusItem?
-  private var refresh: Timer?
   private var screenSignature = ""
   // "single" = one pond on the menu-bar screen, "multi" = one per screen, "shared" = one across all screens.
   private var screenMode = UserDefaults.standard.string(forKey: "MoYuScreenMode") ?? "single"
@@ -131,35 +129,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
   // The pond's own controls in page coordinates (CSS px, origin top-left), and whether one of its panels is open.
   private static let rectsJS = """
   (() => {
-    const r = [];
-    for (const el of document.querySelectorAll('.dock, .weather-card, .zen-exit:not([hidden])')) {
-      const b = el.getBoundingClientRect(), s = getComputedStyle(el);
-      if (b.width > 1 && b.height > 1 && s.visibility !== 'hidden' && parseFloat(s.opacity) > .05) r.push([b.x, b.y, b.width, b.height]);
+    const controls = [...document.querySelectorAll('.dock, .weather-card, .zen-exit')];
+    const panel = document.querySelector('dialog');
+    let frame = 0, last = '';
+    function report() {
+      frame = 0;
+      const r = [];
+      for (const el of controls) {
+        if (el.hidden) continue;
+        const b = el.getBoundingClientRect(), s = getComputedStyle(el);
+        if (b.width > 1 && b.height > 1 && s.visibility !== 'hidden' && parseFloat(s.opacity) > .05)
+          r.push([b.x, b.y, b.width, b.height]);
+      }
+      const m = !!panel?.open, key = JSON.stringify([r, m]);
+      if (key !== last) {
+        last = key;
+        window.webkit.messageHandlers.pondControls.postMessage({r, m});
+      }
+      if (controls.some(el => el.getAnimations().some(a => a.playState === 'running'))) schedule();
     }
-    return { r, m: !!document.querySelector('dialog[open]') };
+    function schedule() { if (!frame) frame = requestAnimationFrame(report); }
+    const size = new ResizeObserver(schedule);
+    const state = new MutationObserver(schedule);
+    for (const el of controls) {
+      size.observe(el);
+      state.observe(el, {attributes:true});
+      el.addEventListener('transitionrun', schedule);
+      el.addEventListener('transitionend', schedule);
+    }
+    state.observe(document.body, {attributes:true});
+    if (panel) state.observe(panel, {attributes:true, attributeFilter:['open']});
+    window.addEventListener('resize', schedule);
+    document.addEventListener('visibilitychange', schedule);
+    report();
   })()
   """
 
-  // Refresh the controls' positions a few times a second (and right after a click), so a panel opened
-  // from the dock is lifted and ready for typing before the cursor gets there.
-  private func refreshRects() {
-    for pane in wallpaper {
-      pane.webView.evaluateJavaScript(Self.rectsJS) { [weak self, weak pane] result, error in
-        guard let self = self, let pane = pane, error == nil, let info = result as? [String: Any] else { return }
-        // JS numbers arrive as NSNumber; casting straight to [[CGFloat]] silently fails.
-        let rows = info["r"] as? [[NSNumber]] ?? []
-        let f = pane.frame
-        // Page top-left == screen top-left in global coords (y grows upward from the bottom).
-        pane.rects = rows.compactMap { r in
-          guard r.count == 4 else { return nil }
-          return CGRect(
-            x: f.minX + CGFloat(truncating: r[0]), y: f.maxY - CGFloat(truncating: r[1]) - CGFloat(truncating: r[3]),
-            width: CGFloat(truncating: r[2]), height: CGFloat(truncating: r[3]))
-        }
-        self.setModal(pane, info["m"] as? Bool ?? false)
-        self.pumpMouse()
-      }
+  private func updateControls(_ info: [String: Any], for pane: Pane) {
+    let rows = info["r"] as? [[NSNumber]] ?? [], f = pane.frame
+    pane.rects = rows.compactMap { r in
+      guard r.count == 4 else { return nil }
+      return CGRect(x: f.minX + CGFloat(truncating: r[0]),
+        y: f.maxY - CGFloat(truncating: r[1]) - CGFloat(truncating: r[3]),
+        width: CGFloat(truncating: r[2]), height: CGFloat(truncating: r[3]))
     }
+    setModal(pane, info["m"] as? Bool ?? false)
+    pumpMouse()
   }
 
   // The catcher takes the mouse only while the cursor is over the pond's controls;
@@ -225,7 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       // The Dock's own window covers the whole screen but is not a window on top of the desktop.
       if (info[kCGWindowOwnerName as String] as? String) == "Dock" { continue }
       // An invisible window does not cover the click either, whatever its bounds say.
-      if let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, alpha < .01 { continue }
+      if let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue, alpha < 0.01 { continue }
       guard let bounds = info[kCGWindowBounds as String] as? NSDictionary,
         let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary)
       else { continue }
@@ -261,11 +276,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     max(0, screen.visibleFrame.minY - screen.frame.minY)
   }
 
-  private func newWebView(dockInset: CGFloat = 0) -> WKWebView {
+  private func newWebView(dockInset: CGFloat = 0, observeControls: Bool = false) -> WKWebView {
     let config = WKWebViewConfiguration()
     config.websiteDataStore = .default()
     config.applicationNameForUserAgent = "BichiKoiPond/1.1"
     config.userContentController.add(WeakScriptHandler(self), name: "pond")
+    if observeControls {
+      config.userContentController.add(WeakScriptHandler(self), name: "pondControls")
+      config.userContentController.addUserScript(
+        WKUserScript(source: Self.rectsJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+    }
     if dockInset > 0 {
       let source = "document.documentElement.style.setProperty('--dock-inset','\(Int(dockInset))px');"
       config.userContentController.addUserScript(
@@ -282,7 +302,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     rebuildWork?.cancel()
     rebuildWork = nil
     screenSignature = Self.currentScreenSignature()
-    refresh?.invalidate()
     for pane in wallpaper { pane.overlay.close(); pane.window.close() }
     wallpaper.removeAll()
     // BICHI_DEBUG_LEVEL=1 floats the wallpaper above normal apps, for looking at it on a cluttered desktop.
@@ -310,8 +329,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       window.backgroundColor = .black
       window.hasShadow = false
       window.ignoresMouseEvents = true
+      window.delegate = self
       window.title = "MoYu Wallpaper"
-      let view = newWebView(dockInset: target.dock)
+      let view = newWebView(dockInset: target.dock, observeControls: true)
       window.contentView = view
       window.orderFrontRegardless()
 
@@ -328,16 +348,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
       overlay.title = "MoYu Controls"
       let catcher = ClickCatcher(frame: NSRect(origin: .zero, size: target.frame.size))
       catcher.target = view
-      catcher.onRelease = { [weak self] in
-        for delay in [0.08, 0.3] { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self?.refreshRects() } }
-      }
       overlay.contentView = catcher
       overlay.orderFrontRegardless()
       wallpaper.append(Pane(window: window, webView: view, overlay: overlay, catcher: catcher, frame: target.frame))
     }
-    refresh = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
-      self?.refreshRects()
-    }
+
   }
 
   private static func currentScreenSignature() -> String {
@@ -555,6 +570,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 extension AppDelegate: WKScriptMessageHandler {
   // A page saved the pond: hand the same save to every other page, and note the weather for the menu.
   func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+    if message.name == "pondControls" {
+      if message.frameInfo.isMainFrame, let info = message.body as? [String: Any],
+         let pane = wallpaper.first(where: { $0.webView === message.webView }) {
+        updateControls(info, for: pane)
+      }
+      return
+    }
     guard message.name == "pond", let json = message.body as? String else { return }
     let sender = message.webView
     for view in allViews where view !== sender {
@@ -581,6 +603,7 @@ extension AppDelegate: WKScriptMessageHandler {
 extension AppDelegate: WKNavigationDelegate {
   // A wallpaper page that (re)loads while the pond is paused starts out paused too.
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+    if let window = webView.window { syncOcclusion(window) }
     if (userPaused || screensAsleep) && wallpaper.contains(where: { $0.webView === webView }) { applyPause() }
     webView.evaluateJavaScript("window.pondControl && pondControl.state()") { [weak self] result, _ in
       guard let state = result as? [String: Any] else { return }
@@ -592,6 +615,16 @@ extension AppDelegate: WKNavigationDelegate {
 }
 
 extension AppDelegate: NSWindowDelegate {
+  private func syncOcclusion(_ window: NSWindow) {
+    guard let view = window.contentView as? WKWebView else { return }
+    view.callAsyncJavaScript("window.__pondSetOccluded?.(covered)",
+      arguments: ["covered": !window.occlusionState.contains(.visible)], in: nil, in: .page, completionHandler: nil)
+  }
+
+  func windowDidChangeOcclusionState(_ notification: Notification) {
+    if let window = notification.object as? NSWindow { syncOcclusion(window) }
+  }
+
   // Changes made in the interactive window already reached the wallpaper as they were saved.
   func windowWillClose(_ notification: Notification) {
     if notification.object as? NSWindow === settingsWindow {
@@ -632,7 +665,7 @@ extension AppDelegate {
     // Counts animation frames, to measure how smoothly each page runs.
     let fpsStart = "window.__fc = window.__fc || 0; if (!window.__fcOn) { window.__fcOn = true; (function c(){ window.__fc++; requestAnimationFrame(c); })(); } window.__fc0 = window.__fc; window.__ft0 = performance.now(); return {}"
     let fpsRead = "return { fps: (window.__fc - window.__fc0) * 1000 / (performance.now() - window.__ft0) }"
-    let probe = "return { kind: renderer && renderer.kind, fish: simulation.fish.length, name: simulation.fish[0].name, weather: settings.weather, night: settings.night, t: time, paused, rects: document.querySelectorAll('.dock').length }"
+    let probe = "return { kind: renderer && renderer.kind, fish: simulation.fish.length, name: simulation.fish[0].name, weather: settings.weather, night: settings.night, t: time, paused, rects: document.querySelectorAll('.weather-card').length }"
     var steps: [(Double, () -> Void)] = []
     var original: [String: Any] = [:]
     var t0: [Double] = []
@@ -721,7 +754,7 @@ extension AppDelegate {
     }
     at(1) {
       self.js(self.wallpaper[0].webView, "return { feed: feedMode }") { s in check(s["feed"] as? Bool == feed0, "clicking 投喂 again turns it back") }
-      center(".dock [data-panel=weather]") { click(at: $0) }
+      center(".card-actions [data-panel=weather]") { click(at: $0) }
     }
     at(1.5) {
       let pane = self.wallpaper[0]
@@ -757,6 +790,32 @@ extension AppDelegate {
     at(1.5) {
       self.js(self.wallpaper[0].webView, probe) { s in check(s["name"] as? String == "自检", "rename in the window syncs to the wallpaper (\(s["name"] ?? "?"))") }
     }
+    var coveredTime: Double?
+    at(0.5) { self.settingsWindow?.orderOut(nil) }
+    at(1) {
+      if let view = self.settingsView {
+        self.js(view, "return { covered: hostOccluded, time }") { s in
+          check(s["covered"] as? Bool == true, "ordering the interactive window out suspends drawing")
+          coveredTime = s["time"] as? Double
+        }
+      }
+    }
+    at(1) {
+      if let view = self.settingsView {
+        self.js(view, "return { time }") { s in
+          check(coveredTime != nil && s["time"] as? Double == coveredTime, "hidden pond stops advancing")
+          self.settingsWindow?.makeKeyAndOrderFront(nil)
+        }
+      }
+    }
+    at(1.5) {
+      if let view = self.settingsView {
+        self.js(view, "return { covered: hostOccluded, time }") { s in
+          check(s["covered"] as? Bool == false && (s["time"] as? Double ?? 0) > (coveredTime ?? 0),
+            "uncovering the interactive window resumes drawing")
+        }
+      }
+    }
     at(8) { self.snapshot(self.wallpaper[0].webView, "3-cloudy", into: folder); self.js(self.wallpaper[0].webView, fpsStart) { _ in } }
     at(4) {
       self.js(self.wallpaper[0].webView, fpsRead) { s in NSLog("SELFTEST INFO wallpaper cloudy %.0f fps", s["fps"] as? Double ?? 0) }
@@ -776,10 +835,12 @@ extension AppDelegate {
     at(3) {
       self.js(self.wallpaper[0].webView, probe) { s in check(s["paused"] as? Bool == false && (s["t"] as? Double ?? 0) > (t0.first ?? 0), "wallpaper resumes") }
       // Put back what the test changed.
-      let name = (original["name"] as? String ?? "锦时").replacingOccurrences(of: "'", with: "")
-      if let view = self.settingsView { self.js(view, "simulation.fish[0].name = '\(name)'; persist(); return {}") { _ in } }
+      if let view = self.settingsView ?? self.wallpaper.first?.webView, let name = original["name"] as? String {
+        let options: [String: Any] = ["weather": original["weather"] as? String ?? "sunny", "night": original["night"] as? Bool ?? false]
+        view.callAsyncJavaScript("simulation.fish[0].name = name; pondControl.set(options)",
+          arguments: ["name": name, "options": options], in: nil, in: .page, completionHandler: nil)
+      }
     }
-    at(1.5) { self.control(["weather": original["weather"] as? String ?? "sunny", "night": original["night"] as? Bool ?? false]) }
     // Saves travel page → app → page; with two 4K ponds rendering rain that can take a few seconds.
     at(5) {
       self.js(self.wallpaper[0].webView, probe) { s in

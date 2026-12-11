@@ -66,6 +66,23 @@ test('复用采样对象仍逐值等于原精确多边形算法，公开返回�
   }
 });
 
+test('空间索引在格内、格边、岩岸以及裁剪区外均保留精确净距判定', () => {
+  const rnd = randomSeed(762);
+  for (const map of Object.values(core.POND_MAPS)) {
+    const h = new PondHabitat(1280, 720, (x, y) => [x / 2, y / 2], map);
+    for (let i = 0; i < 1500; i++) {
+      const x = i % 3 ? rnd() * 1340 - 30 : Math.round(rnd() * 210) * h.cellSize;
+      const y = rnd() * 780 - 30, d = originalSample(h, x, y).distance;
+      for (const margin of [0, 8, 39, d, d + .99e-6, d + 1.01e-6]) {
+        assert.equal(h.contains(x, y, margin), d >= margin - 1e-6);
+      }
+    }
+    h.width = 100;
+    assert.equal(h.contains(200, 240), false);
+    assert.equal(h.contains(NaN, 0), false);
+  }
+});
+
 test('食物精确距离在鱼群和子步间只算一次，直接 swim 与 step 漂移后均正确', () => {
   const rnd = randomSeed(22), fish = Array.from({ length: 4 }, (_, i) => createFish(i, rnd));
   fish.forEach((f, i) => Object.assign(f, { x: .3 + i * .08, y: .4, angle: .1, size: .7 }));

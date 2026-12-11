@@ -202,14 +202,39 @@
     autumn:{name:'秋',title:'枫染清池',image:'assets/pond-autumn-runtime.png',thumbnail:'assets/pond-autumn-thumb.jpg',weather:'sunny'},
     winter:{name:'冬',title:'白雪映池',image:'assets/pond-winter-runtime.png',thumbnail:'assets/pond-winter-thumb.jpg',weather:'snow'}
   };
-  function polygonSample(points,x,y,out) {
+  // Consecutive bank edges are usually close together. Skip a whole group when
+  // its box cannot beat the closest edge and its ray crossings are known.
+  function edgeGroups(points) {
+    const groups=[];
+    for(let start=0;start<points.length;start+=8){
+      const end=Math.min(start+8,points.length), first=points[(start+points.length-1)%points.length];
+      let minX=first[0],maxX=minX,minY=first[1],maxY=minY;
+      for(let i=start;i<end;i++){
+        const [x,y]=points[i];
+        minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+      }
+      groups.push({start,end,minX,maxX,minY,maxY,firstY:first[1],lastY:points[end-1][1]});
+    }
+    return groups;
+  }
+  function polygonSample(points,groups,x,y,out) {
     let inside=false,best=Infinity,qx=0,qy=0,ex=0,ey=0;
-    for(let i=0,j=points.length-1;i<points.length;j=i++) {
-      const [ax,ay]=points[j],[bx,by]=points[i],dx=bx-ax,dy=by-ay;
-      if((ay>y)!==(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax)inside=!inside;
-      const t=clamp(((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy||1),0,1);
-      const px=ax+t*dx,py=ay+t*dy,d=(x-px)**2+(y-py)**2;
-      if(d<best){best=d;qx=px;qy=py;ex=dx;ey=dy;}
+    for(const g of groups){
+      const gapX=Math.max(g.minX-x,0,x-g.maxX),gapY=Math.max(g.minY-y,0,y-g.maxY);
+      if(gapX*gapX+gapY*gapY>best){
+        if(y<g.minY||y>=g.maxY||x>=g.maxX)continue;
+        if(x<g.minX){
+          if((g.firstY>y)!==(g.lastY>y))inside=!inside;
+          continue;
+        }
+      }
+      for(let i=g.start,j=i?i-1:points.length-1;i<g.end;j=i++) {
+        const [ax,ay]=points[j],[bx,by]=points[i],dx=bx-ax,dy=by-ay;
+        if((ay>y)!==(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax)inside=!inside;
+        const t=clamp(((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy||1),0,1);
+        const px=ax+t*dx,py=ay+t*dy,d=(x-px)**2+(y-py)**2;
+        if(d<best){best=d;qx=px;qy=py;ex=dx;ey=dy;}
+      }
     }
     const d=Math.sqrt(best),sign=inside?1:-1;
     if(d>1e-7){out.distance=d*sign;out.nx=(x-qx)/d*sign;out.ny=(y-qy)/d*sign;return out;}
@@ -228,18 +253,59 @@
       this.width=width;this.height=height;
       const transform=points=>points.map(([u,v])=>imageToScreen(u*map.width,v*map.height));
       this.water=transform(map.water);this.rocks=map.rocks.map(transform);
+      this.waterGroups=edgeGroups(this.water);
+      this.rockBounds=this.rocks.map(points=>{
+        const groups=edgeGroups(points);
+        return {groups,minX:Math.min(...groups.map(g=>g.minX)),maxX:Math.max(...groups.map(g=>g.maxX)),
+          minY:Math.min(...groups.map(g=>g.minY)),maxY:Math.max(...groups.map(g=>g.maxY))};
+      });
       this.rockSample={};this.containsSample={};this.projectSample={};
+      // A signed distance changes by at most one pixel per pixel travelled.
+      // Cache exact centre samples lazily. Only cells straddling the requested
+      // clearance need the original polygon test. Limit memory on large monitors.
+      this.cellSize=Math.max(6,Math.ceil(Math.max(width,height)/256));
+      this.invCellSize=1/this.cellSize;
+      this.cols=Math.ceil(width/this.cellSize);
+      this.rows=Math.ceil(height/this.cellSize);
+      this.cellRadius=this.cellSize*Math.SQRT1_2+1e-6;
+      this.cellDistances=new Float64Array(this.cols*this.rows).fill(NaN);
+      this.gridWidth=width;this.gridHeight=height;
     }
     sample(x,y,out={}) {
-      polygonSample(this.water,x,y,out);
-      for(const rock of this.rocks){const p=polygonSample(rock,x,y,this.rockSample);p.distance=-p.distance;p.nx=-p.nx;p.ny=-p.ny;if(p.distance<out.distance){out.distance=p.distance;out.nx=p.nx;out.ny=p.ny;}}
+      polygonSample(this.water,this.waterGroups,x,y,out);
+      for(let i=0;i<this.rocks.length;i++){
+        const r=this.rockBounds[i],gapX=Math.max(r.minX-x,0,x-r.maxX),gapY=Math.max(r.minY-y,0,y-r.maxY);
+        // Outside the box its distance is a lower bound on distance to the rock.
+        if((gapX>0||gapY>0)&&(out.distance<=0||gapX*gapX+gapY*gapY>out.distance*out.distance))continue;
+        const p=polygonSample(this.rocks[i],r.groups,x,y,this.rockSample);
+        if(-p.distance<out.distance){out.distance=-p.distance;out.nx=-p.nx;out.ny=-p.ny;}
+      }
       if(x<out.distance){out.distance=x;out.nx=1;out.ny=0;}
       if(this.width-x<out.distance){out.distance=this.width-x;out.nx=-1;out.ny=0;}
       if(y<out.distance){out.distance=y;out.nx=0;out.ny=1;}
       if(this.height-y<out.distance){out.distance=this.height-y;out.nx=0;out.ny=-1;}
       return out;
     }
-    contains(x,y,margin=0) { return Number.isFinite(x)&&Number.isFinite(y)&&this.sample(x,y,this.containsSample).distance>=margin-1e-6; }
+    contains(x,y,margin=0) {
+      if(!Number.isFinite(x)||!Number.isFinite(y))return false;
+      const limit=margin-1e-6;
+      if(x>=0&&y>=0&&x<this.gridWidth&&y<this.gridHeight&&this.width===this.gridWidth&&this.height===this.gridHeight){
+        const col=Math.floor(x*this.invCellSize),row=Math.floor(y*this.invCellSize),index=row*this.cols+col;
+        let centre=this.cellDistances[index];
+        if(Number.isNaN(centre)){
+          centre=this.sample((col+.5)*this.cellSize,(row+.5)*this.cellSize,this.containsSample).distance;
+          this.cellDistances[index]=centre;
+        }
+        if(centre-this.cellRadius>=limit)return true;
+        if(centre+this.cellRadius<limit)return false;
+        // Near the threshold, the actual centre offset is often much smaller
+        // than the diagonal. Compare squared lengths to avoid a square root.
+        const dx=x-(col+.5)*this.cellSize,dy=y-(row+.5)*this.cellSize;
+        const slack=Math.abs(centre-limit)-1e-6;
+        if(slack>0&&slack*slack>dx*dx+dy*dy)return centre>=limit;
+      }
+      return this.sample(x,y,this.containsSample).distance>=limit;
+    }
     feedingTarget(x,y,margin) {
       const target=this.project(x,y,margin);
       if(!target)return null;
@@ -692,7 +758,12 @@
       // A very tight turn can swing the following tail out farther than the head.
       // Keep the full posed strip (including fins and tail beat) in the water.
       if(this.habitat){
-        const pose=fishPose(f,s,this.poseScratch),padding=BODY.half*s+5;
+        // Each posed link has fixed length. If the entire chain fits in a
+        // water disc centred on the snout, every tail point is already safe.
+        const padding=BODY.half*s+5, length=BODY.length*s;
+        const rounding=(Math.max(w,h)+length)*BODY.segments*2**-22;
+        if(this.isWater(f.spine[0],f.spine[1],padding+length+rounding))return;
+        const pose=fishPose(f,s,this.poseScratch);
         for(let i=0;i<pose.length;i+=4)if(!this.isWater(pose[i],pose[i+1],padding)){
           f.spine=null;updateSpine(f,s,w,h);break;
         }

@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const core=require('../core.js');
 const app=fs.readFileSync(require.resolve('../app.js'),'utf8');
 function section(from,to){return app.slice(app.indexOf(from),app.indexOf(to,app.indexOf(from)));}
-function page(mode='panel'){
+function page(mode='panel',hostname='localhost'){
   const counts={images:0,renderers:0,audio:0,fullSprites:0,previewSprites:0,layouts:0,frames:0};
   const raf=new Map(),events=new Map(),nodes=new Map();let id=0;
   const ctx=new Proxy({}, {get(o,k){return o[k]||(o[k]=()=>{});}});
@@ -14,7 +14,7 @@ function page(mode='panel'){
   class Image{constructor(){counts.images++;this.naturalWidth=this.width=3840;this.naturalHeight=this.height=2160;}set src(v){queueMicrotask(()=>this.onload?.());}decode(){return Promise.resolve();}}
   class Audio{constructor(){this.active=false;}configure(){}async setActive(v){counts.audio++;this.active=v;return v;}tap(){}}
   const window={chrome:{webview:{postMessage(){}}},dispatchEvent(){},PondCore:core};
-  const global={window,document,console:{warn(){},info(){}},Event:class{},Image,URLSearchParams,innerWidth:1280,innerHeight:720,devicePixelRatio:2,location:{search:`?mode=${mode}`,protocol:'https:'},localStorage:{getItem(){return null;},setItem(){}},matchMedia(){return{matches:false};},setTimeout(){return ++id;},clearTimeout(){},setInterval(){return ++id;},clearInterval(){},requestAnimationFrame(fn){raf.set(++id,fn);return id;},cancelAnimationFrame(n){raf.delete(n);},addEventListener(type,fn){events.set(type,fn);},performance:{now(){return 100;}},PondCore:core,PondAudio:{PondAudio:Audio,NATURE_DEFAULTS:{},MUSIC:[],WATERS:[],applyNaturePreset(){}},PondArt:{miscSprites(preview){counts[preview?'previewSprites':'fullSprites']++;return{};},fishSprite(){return{};}},PondGL:{FISH_PPU:3.5,createRenderer(canvas){counts.renderers++;return {canvas,kind:'webgl2',resize(){},imageToScreen(x,y){return[x/2,y/2];},setFish(){},prepareBackground(){},setBackground(){},render(){counts.frames++;return true;},dispose(){}};}},PondScene:{floatMask(){return{width:1920,height:1080};},moonPhase(){return{name:'新月'};},drawKoi2D(){},PondScene:class{constructor(R){this.R=R;this.chats=[];this.events=[];}setSeason(){}layout(){counts.layouts++;}update(){}setLook(){}draw(){}shelterPoints(){return[];}}}};
+  const global={window,document,console:{warn(){},info(){}},Event:class{},Image,URLSearchParams,innerWidth:1280,innerHeight:720,devicePixelRatio:2,location:{hostname,search:`?mode=${mode}`,protocol:'https:'},localStorage:{getItem(){return null;},setItem(){}},matchMedia(){return{matches:false};},setTimeout(){return ++id;},clearTimeout(){},setInterval(){return ++id;},clearInterval(){},requestAnimationFrame(fn){raf.set(++id,fn);return id;},cancelAnimationFrame(n){raf.delete(n);},addEventListener(type,fn){events.set(type,fn);},performance:{now(){return 100;}},PondCore:core,PondAudio:{PondAudio:Audio,NATURE_DEFAULTS:{},MUSIC:[],WATERS:[],applyNaturePreset(){}},PondArt:{miscSprites(preview){counts[preview?'previewSprites':'fullSprites']++;return{};},fishSprite(){return{};}},PondGL:{FISH_PPU:3.5,createRenderer(canvas){counts.renderers++;return {canvas,kind:'webgl2',resize(){},imageToScreen(x,y){return[x/2,y/2];},setFish(){},prepareBackground(){},setBackground(){},render(){counts.frames++;return true;},dispose(){}};}},PondScene:{floatMask(){return{width:1920,height:1080};},moonPhase(){return{name:'新月'};},drawKoi2D(){},PondScene:class{constructor(R){this.R=R;this.chats=[];this.events=[];}setSeason(){}layout(){counts.layouts++;}update(){}setLook(){}draw(){}shelterPoints(){return[];}}}};
   const context=vm.createContext(global);vm.runInContext(app,context);
   return{context,counts,raf,events,nodes,run(code){return vm.runInContext(code,context);}};
 }
@@ -45,13 +45,13 @@ test('标签画布按需保留原DPR，同尺寸resize不重设尺寸，关闭�
   const p=page('corner');p.run('settings.names=true;syncLabelCanvas()');assert.deepEqual([p.nodes.get('#labels').width,p.nodes.get('#labels').height],[2560,1440]);
   p.run('settings.names=false;syncLabelCanvas()');assert.deepEqual([p.nodes.get('#labels').width,p.nodes.get('#labels').height],[1,1]);
 });
-test('Windows季节CPU预算淘汰旧季并保护当前/在途季，未启用预算的平台不受影响',()=>{
-  const c={budgetBackdrops:true,BACKGROUND_BUDGET:64*1024*1024,backgroundCache:new Map(),backgroundSizes:new Map(),backgroundMasks:new Map(),backgroundSeason:'summer',pendingSeason:null};
+test('季节 CPU 缓存淘汰超出预算的旧季并保护当前和在途季',()=>{
+  const c={BACKGROUND_BUDGET:64*1024*1024,backgroundCache:new Map(),backgroundSizes:new Map(),backgroundMasks:new Map(),backgroundSeason:'summer',pendingSeason:null};
   for(const s of ['spring','summer','autumn']){c.backgroundCache.set(s,Promise.resolve());c.backgroundSizes.set(s,3840*2160*4);c.backgroundMasks.set(s,{width:1920,height:1080});}
-  vm.runInNewContext(section('function trimBackgroundCache(', 'let backgroundWarmGeneration'),c);c.trimBackgroundCache();
+  vm.runInNewContext(section('function trimBackgroundCache(', 'function backgroundMask('),c);c.trimBackgroundCache();
   assert.deepEqual([...c.backgroundCache.keys()],['summer']);assert.deepEqual([...c.backgroundMasks.keys()],['summer']);
   c.backgroundCache.set('winter',Promise.resolve());c.backgroundSizes.set('winter',3840*2160*4);c.pendingSeason='winter';c.trimBackgroundCache();assert.equal(c.backgroundCache.size,2);
-  c.budgetBackdrops=false;c.backgroundCache.set('spring',Promise.resolve());c.trimBackgroundCache();assert.equal(c.backgroundCache.size,3);
+  c.backgroundCache.set('spring',Promise.resolve());c.trimBackgroundCache();assert.equal(c.backgroundCache.size,2);
 });
 test('壁纸首帧保留，暂停停止帧调度，恢复可靠唤醒且不追补暂停时间',async()=>{
   const p=page('corner');await new Promise(resolve=>setImmediate(resolve));assert.equal(p.counts.frames,1);
@@ -93,4 +93,74 @@ test('独立面板的乌龟预览沿用30fps调度，关闭后停止且切回鱼
   assert.equal(p.context.steps.length,1);assert.equal(p.raf.size,1);
   p.run('dialog.close()');const callback=p.raf.values().next().value;p.raf.clear();callback(140);
   assert.equal(p.raf.size,0);assert.equal(p.run('previewTurtle'),null);assert.equal(p.run('previewFish'),null);
+});
+
+test('桌面壁纸和普通浏览器只加载当前季节，主动切换后释放上季遮罩', async()=>{
+  for(const mode of ['wallpaper','web']){
+    const p=page(mode);await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(p.run('backgroundCache.size'),1);
+    assert.equal(p.run('backgroundMasks.size'),1);
+    p.run("settings.season='summer'");
+    await p.run('syncSeason()');
+    assert.deepEqual(Array.from(p.run('[...backgroundCache.keys()]')),['summer']);
+    assert.deepEqual(Array.from(p.run('[...backgroundMasks.keys()]')),['summer']);
+    p.run('disposePage()');
+  }
+});
+
+test('宿主遮住窗口后停止渲染，重新可见时恢复且保留手动暂停',async()=>{
+  const p=page('corner');await new Promise(resolve=>setImmediate(resolve));
+  const before=p.counts.frames;
+  p.run('window.__pondSetOccluded(true)');
+  const callback=p.raf.values().next().value;p.raf.clear();callback(240);
+  assert.equal(p.counts.frames,before);assert.equal(p.raf.size,0);
+  p.run('window.__pondSetOccluded(false)');assert.equal(p.counts.frames,before+1);
+  p.run('setPausedState(true);window.__pondSetOccluded(true);window.__pondSetOccluded(false)');
+  assert.equal(p.run('paused'),true);assert.equal(p.counts.frames,before+1);
+  p.run('disposePage()');
+});
+
+test('同一毫秒内连续保存的修改都能同步给另一个窗口',()=>{
+  const a=page(),b=page();
+  a.run('Date.now=()=>76543; settings.weather="rain";persist()');
+  b.context.first=a.run('JSON.stringify({rev,fish:simulation.fish,settings})');
+  b.run('window.__pondSync(first)');
+  a.run('settings.weather="sunny";persist()');
+  b.context.second=a.run('JSON.stringify({rev,fish:simulation.fish,settings})');
+  b.run('window.__pondSync(second)');
+  assert.equal(b.run('settings.weather'),'sunny');
+  assert.equal(b.run('rev'),76544);
+});
+
+test('Windows 首次启动极省电，独立定时器持续游动并按实际时间推进，原画质仍可恢复',async()=>{
+  const p=page('corner','pond.local');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(p.run('settings.quality'),'ultra');
+  assert.equal(p.run('targetFps()'),12);
+  assert.equal(p.raf.size,0);
+  const before=p.run('simulation.time');
+  p.run('performance.now=()=>184;frame(184)');
+  assert.ok(Math.abs(p.run('simulation.time')-before-.084)<1e-8);
+  assert.equal(p.counts.frames,2);
+  p.run('innerWidth=3840;innerHeight=2160;resize()');
+  assert.equal(p.run('width*height*dpr*dpr'),960*540);
+  p.run("readSettings({...settings,quality:'high'});resize();performance.now=()=>270;frame(270)");
+  assert.equal(p.run('targetFps()'),60);
+  assert.equal(p.raf.size,1);
+  p.run('disposePage()');
+});
+
+test('跨窗口同步极省电保留选项，暂停时停止调度，恢复继续游动',async()=>{
+  const p=page('corner');
+  await new Promise(resolve=>setImmediate(resolve));
+  p.run("window.__pondSync(JSON.stringify({rev:rev+100,settings:{...settings,quality:'ultra'},fish:simulation.fish}))");
+  assert.equal(p.run('targetFps()'),12);
+  const tick=p.raf.values().next().value;p.raf.clear();tick(180);
+  assert.equal(p.raf.size,0);
+  const frames=p.counts.frames;
+  p.run('setPausedState(true);frame(265)');
+  assert.equal(p.run('frameStarted'),false);assert.equal(p.counts.frames,frames);
+  p.run('setPausedState(false)');
+  assert.equal(p.counts.frames,frames+1);
+  p.run('disposePage()');
 });

@@ -465,12 +465,19 @@ void main(){
     for (let i = 0; i < 26; i++) {
       const a = Math.random() * Math.PI * 2, k = 2 + Math.random() * 10, kx = Math.round(Math.cos(a) * k), ky = Math.round(Math.sin(a) * k);
       if (!kx && !ky) continue;
-      waves.push([kx, ky, 1 / Math.pow(Math.hypot(kx, ky), 1.25), Math.random() * Math.PI * 2]);
+      const amp = 1 / Math.pow(Math.hypot(kx, ky), 1.25), phase = Math.random() * Math.PI * 2;
+      // Integer frequencies repeat after one tile. Precompute the 256
+      // possible slopes, retaining double precision until the final write.
+      const slopes = Float64Array.from({ length: size }, (_, i) => Math.cos(i / size * Math.PI * 2 + phase) * amp);
+      waves.push({ kx, ky, slopes });
     }
     let max = 0;
     for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
       let dx = 0, dy = 0;
-      for (const [kx, ky, amp, ph] of waves) { const c = Math.cos((kx * x + ky * y) / size * Math.PI * 2 + ph) * amp; dx += c * kx; dy += c * ky; }
+      for (const { kx, ky, slopes } of waves) {
+        const phase = (kx * x + ky * y) & (size - 1); // power-of-two noise texture
+        const c = slopes[phase]; dx += c * kx; dy += c * ky;
+      }
       const i = y * size + x; gx[i] = dx; gy[i] = dy; max = Math.max(max, Math.abs(dx), Math.abs(dy));
     }
     const d = new Uint8Array(size * size * 4);
@@ -480,7 +487,7 @@ void main(){
 
   const STRIDE = 16;
   class Batch {
-    constructor() { this.f = new Float32Array(STRIDE * 4096); this.ix = new Uint32Array(6 * 4096); this.nv = 0; this.ni = 0; }
+    constructor() { this.f = new Float32Array(0); this.ix = new Uint32Array(0); this.nv = 0; this.ni = 0; }
     reset() { this.nv = 0; this.ni = 0; }
     ensure(v, i) {
       if ((this.nv + v) * STRIDE > this.f.length) { const n = new Float32Array(Math.max(this.f.length * 2, (this.nv + v) * STRIDE)); n.set(this.f); this.f = n; }
@@ -538,8 +545,8 @@ void main(){
   // The authoritative painting is 4K, but every annotation lives in the
   // 2560×1440 design space of POND_MAP. Coordinates below are design pixels, so a sharper
   // bed image only changes the texture, never where the lotus, rocks or koi sit.
-  function createGL(canvas, bedImage, sprites, onLost, floatMask, design) {
-    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: 'default' });
+  function createGL(canvas, bedImage, sprites, onLost, floatMask, design, initialQuality) {
+    const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, premultipliedAlpha: true, preserveDrawingBuffer: false, powerPreference: initialQuality === 'ultra' ? 'low-power' : 'default' });
     if (!gl) return null;
     const resources = { Shader: new Set(), Program: new Set(), Texture: new Set(), Framebuffer: new Set(), Buffer: new Set(), VertexArray: new Set() };
     let lost = false, disposed = false, checkFrame = true, clearState = () => {};
@@ -563,7 +570,8 @@ void main(){
     canvas.addEventListener('webglcontextlost', contextLost, { once: true });
     // 0 means "not given": coordinates then follow the bed image's own pixel size, as before.
     const designW = (design && design.width) || 0, designH = (design && design.height) || 0;
-    const floatRT = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+    const floatColor = gl.getExtension('EXT_color_buffer_float');
+    const floatRT = floatColor || gl.getExtension('EXT_color_buffer_half_float');
     gl.getExtension('OES_texture_float_linear');
 
     function shader(type, src) { const s = track('Shader', gl.createShader(type)); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s)); return s; }
@@ -612,43 +620,49 @@ void main(){
     // size the device accepts instead: sampling is normalized, so the painting and every
     // design-space annotation still line up exactly.
     const maxTex = Number(gl.getParameter(gl.MAX_TEXTURE_SIZE)) || 0;
-    function fitTexture(source) {
-      if (!source || !maxTex || (source.width <= maxTex && source.height <= maxTex)) return source;
-      const k = maxTex / Math.max(source.width, source.height), c = document.createElement('canvas');
+    let compactBeds = initialQuality === 'ultra';
+    function fitTexture(source, compactLimit) {
+      const limit = compactBeds ? Math.min(maxTex || compactLimit, compactLimit) : maxTex;
+      if (!source || !limit || (source.width <= limit && source.height <= limit)) return source;
+      const k = limit / Math.max(source.width, source.height), c = document.createElement('canvas');
       c.width = Math.max(1, Math.round(source.width * k)); c.height = Math.max(1, Math.round(source.height * k));
       c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
       return c;
     }
-    let bedTex = track('Texture', gl.createTexture()); gl.bindTexture(gl.TEXTURE_2D, bedTex);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, fitTexture(bedImage)); gl.generateMipmap(gl.TEXTURE_2D);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    let floatTex = track('Texture', gl.createTexture()); gl.bindTexture(gl.TEXTURE_2D, floatTex);
-    if (floatMask) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, fitTexture(floatMask));
-    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
-    gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    // Four paintings share the render targets; decoded images and their GPU textures
-    // are prepared once, so a later selection only swaps texture references.
-    const backgrounds = new Map([[bedImage,{bed:bedTex,mask:floatTex}]]);
+    let bedTex, floatTex;
+    const backgrounds = new Map();
     function prepareBackground(image,mask) {
       if(disposed||lost||backgrounds.has(image))return;
       const textures = [];
-      const upload=source=>{
+      const upload=(source,limit)=>{
         const tex=track('Texture',gl.createTexture());textures.push(tex);gl.bindTexture(gl.TEXTURE_2D,tex);
-        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,fitTexture(source));gl.generateMipmap(gl.TEXTURE_2D);
+        if(source)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,fitTexture(source,limit));
+        else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
+        gl.generateMipmap(gl.TEXTURE_2D);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
         return tex;
       };
-      try { backgrounds.set(image,{bed:upload(image),mask:upload(mask)}); }
+      try { backgrounds.set(image,{bed:upload(image,1024),mask:upload(mask,512)}); }
       catch (error) { for (const tex of textures) release('Texture', tex); throw error; }
     }
+    function bindBackground(image,mask) {
+      prepareBackground(image,mask);
+      const cached=backgrounds.get(image);
+      bedTex=cached.bed;floatTex=cached.mask;
+    }
+    bindBackground(bedImage,floatMask);
     const atlas = texture(ATLAS, ATLAS, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, gl.LINEAR_MIPMAP_LINEAR);
     packSprites(sprites);
     gl.bindTexture(gl.TEXTURE_2D, atlas);
     for (const s of Object.values(sprites)) gl.texSubImage2D(gl.TEXTURE_2D, 0, s.x, s.y, gl.RGBA, gl.UNSIGNED_BYTE, s.canvas);
     let atlasDirty = true;
+
+    // The cloud shader is uniform black in clear skies and white at full cover.
+    // A constant sampler gives the same result without a per-frame cloud pass.
+    const clearSky = texture(1, 1, gl.R8, gl.RED, gl.UNSIGNED_BYTE, Uint8Array.of(0));
+    const overcast = texture(1, 1, gl.R8, gl.RED, gl.UNSIGNED_BYTE, Uint8Array.of(255));
+    let cloudTex = clearSky;
 
     const state = { w: 1, h: 1, dpr: 1, quality: 'high', displayMode: 'auto', scene: null, shadow: null, caustic: null, surface: null, cloud: null, sim: [null, null], simW: 1, simH: 1, simAcc: 0, bed: { u: [1, 0, 0], v: [0, 1, 0], turn: 0 } };
     const drops = [], dropUniforms = new Float32Array(96), spritePoints = [[0, 0], [0, 0], [0, 0], [0, 0]];
@@ -662,7 +676,13 @@ void main(){
 
     function resize(w, h, dpr, quality, displayMode = 'auto') {
       if(disposed||lost)return;
-      if(state.scene&&state.shadow&&state.cloud&&state.caustic&&state.surface&&state.w===w&&state.h===h&&state.dpr===dpr&&state.quality===quality&&state.displayMode===displayMode)return;
+      if(state.scene&&state.shadow&&state.caustic&&state.surface&&state.w===w&&state.h===h&&state.dpr===dpr&&state.quality===quality&&state.displayMode===displayMode)return;
+      if(compactBeds !== (quality === 'ultra')){
+        compactBeds = quality === 'ultra';
+        for(const entry of backgrounds.values()){release('Texture',entry.bed);release('Texture',entry.mask);}
+        backgrounds.clear();
+        bindBackground(bedImage,floatMask);
+      }
       Object.assign(state, { w, h, dpr, quality, displayMode });
       const px = w * h * dpr * dpr, cap = quality === 'eco' ? 1.6e6 : 3.6e6, k = px > cap ? Math.sqrt(cap / px) : 1;
       canvas.width = Math.max(1, Math.round(w * dpr * k)); canvas.height = Math.max(1, Math.round(h * dpr * k));
@@ -670,17 +690,19 @@ void main(){
       state.scene = target(canvas.width, canvas.height, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
       // Shadows at half resolution keep a fish's outline (a smaller target averaged thin bodies away to nothing);
       // mipmaps let the bed blur them where the light is soft.
-      const sd = quality === 'eco' ? 3 : 2;
-      state.shadow = target(Math.ceil(w / sd), Math.ceil(h / sd), gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
-      state.cloud = target(Math.ceil(w / 8), Math.ceil(h / 8), gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
-      const cd = quality === 'eco' ? 3 : 2;
-      state.caustic = target(Math.ceil(w / cd), Math.ceil(h / cd), gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
-      state.surface = target(Math.ceil(w / cd), Math.ceil(h / cd), gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
-      const cell = quality === 'eco' ? 4 : 3;
-      state.simW = Math.min(900, Math.ceil(w / cell)); state.simH = Math.min(900, Math.ceil(h / cell));
-      if (!state.scene || !state.shadow || !state.cloud || !state.caustic || !state.surface) throw Error('pond framebuffer unavailable');
+      const ultra = quality === 'ultra';
+      const effectW = ultra ? canvas.width : w, effectH = ultra ? canvas.height : h;
+      const sd = ultra ? 4 : quality === 'eco' ? 3 : 2;
+      state.shadow = target(Math.ceil(effectW / sd), Math.ceil(effectH / sd), gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
+      state.cloud = null; cloudTex = clearSky;
+      const cd = sd;
+      state.caustic = target(Math.ceil(effectW / cd), Math.ceil(effectH / cd), gl.R8, gl.RED, gl.UNSIGNED_BYTE);
+      state.surface = target(Math.ceil(effectW / cd), Math.ceil(effectH / cd), gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE);
+      const cell = ultra ? 6 : quality === 'eco' ? 4 : 3;
+      state.simW = Math.min(900, Math.ceil(effectW / cell)); state.simH = Math.min(900, Math.ceil(effectH / cell));
+      if (!state.scene || !state.shadow || !state.caustic || !state.surface) throw Error('pond framebuffer unavailable');
       gl.bindTexture(gl.TEXTURE_2D, state.shadow.tex); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.generateMipmap(gl.TEXTURE_2D);
-      state.sim = floatRT ? [0, 1].map(() => target(state.simW, state.simH, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT)) : [null, null];
+      state.sim = floatRT ? [0, 1].map(() => target(state.simW, state.simH, floatColor ? gl.RG16F : gl.RGBA16F, floatColor ? gl.RG : gl.RGBA, gl.HALF_FLOAT)) : [null, null];
       if (!state.sim[0] || !state.sim[1]) { state.sim.forEach(freeTarget); state.sim = [null, null]; }
       checkFrame = true;
       for (const t of state.sim) if (t) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); }
@@ -714,7 +736,7 @@ void main(){
         gl.uniform4f(p.u('uPlantAir'), plantEnv.skyK, plantEnv.vignette, plantEnv.mist || 0, plantEnv.flash || 0);
         gl.uniform3fv(p.u('uPlantTint'), plantEnv.tint); gl.uniform3fv(p.u('uPlantSky'), plantEnv.sky);
       }
-      bindTex(0, atlas); gl.uniform1i(p.u('uTex'), 0); bindTex(1, state.caustic.tex); gl.uniform1i(p.u('uCaustic'), 1); bindTex(2, state.cloud.tex); gl.uniform1i(p.u('uCloud'), 2);
+      bindTex(0, atlas); gl.uniform1i(p.u('uTex'), 0); bindTex(1, state.caustic.tex); gl.uniform1i(p.u('uCaustic'), 1); bindTex(2, cloudTex); gl.uniform1i(p.u('uCloud'), 2);
       bindTex(3, state.surface.tex); gl.uniform1i(p.u('uPlantSurface'), 3);
       drawElements(b);
     }
@@ -749,7 +771,7 @@ void main(){
           gl.bindFramebuffer(gl.FRAMEBUFFER, state.sim[1].fb); drawQuad(); state.sim.reverse();
         }
         drops.length = 0;
-        state.simAcc = Math.min(state.simAcc + dt * 90, 4);
+        state.simAcc = state.quality === 'ultra' ? (dt > 0 ? 1 : 0) : Math.min(state.simAcc + dt * 90, 4);
         const p = P.sim; gl.useProgram(p); gl.uniform2f(p.u('uTexel'), 1 / state.simW, 1 / state.simH); gl.uniform1f(p.u('uDamp'), .975); gl.uniform1f(p.u('uAspect'), aspect);
         setBed(p); bindTex(1, floatTex); gl.uniform1i(p.u('uFloat'), 1);
         while (state.simAcc >= 1) {
@@ -765,16 +787,23 @@ void main(){
       gl.uniform1f(p.u('uTime'), time); gl.uniform1f(p.u('uCell'), env.causticCell); gl.uniform2f(p.u('uView'), w, h);
       bindTex(0, noiseTex); gl.uniform1i(p.u('uNoise'), 0); drawQuad();
       // 3. Cloud shadows drifting over the pond: everything lit by the sun reads this.
-      gl.bindFramebuffer(gl.FRAMEBUFFER, state.cloud.fb); gl.viewport(0, 0, state.cloud.w, state.cloud.h);
-      if (env.cloudCover > 0) {
+      const cover = Math.fround(env.cloudCover || 0);
+      if (cover > 0 && cover < 1) {
+        if (!state.cloud) {
+          const scale = state.quality === 'ultra' ? state.dpr : 1;
+          state.cloud = target(Math.ceil(w * scale / 8), Math.ceil(h * scale / 8), gl.R8, gl.RED, gl.UNSIGNED_BYTE);
+          if (!state.cloud) throw Error('pond cloud framebuffer unavailable');
+        }
+        cloudTex = state.cloud.tex;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, state.cloud.fb); gl.viewport(0, 0, state.cloud.w, state.cloud.h);
         p = P.cloud; gl.useProgram(p);
         const unit = Math.max(w, h) * 4.2;
         gl.uniform2f(p.u('uView'), w, h); gl.uniform1f(p.u('uTime'), time); gl.uniform1f(p.u('uCover'), env.cloudCover); gl.uniform1f(p.u('uUnit'), unit);
         gl.uniform2f(p.u('uWind'), env.cloudWind[0] / unit, env.cloudWind[1] / unit);
         bindTex(0, noiseTex); gl.uniform1i(p.u('uNoise'), 0); drawQuad();
       } else {
-        // Clear the previous weather's cloud texture and skip noise generation under clear skies.
-        gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+        cloudTex = cover >= 1 ? overcast : clearSky;
+        if (state.cloud) { freeTarget(state.cloud); state.cloud = null; }
       }
       // 4. Shadows cast on the bed.
       gl.bindFramebuffer(gl.FRAMEBUFFER, state.shadow.fb); gl.viewport(0, 0, state.shadow.w, state.shadow.h);
@@ -793,7 +822,7 @@ void main(){
       gl.uniform2f(p.u('uFloatShift'), bu[0] * sx + bu[1] * sy, bv[0] * sx + bv[1] * sy);
       gl.uniform2f(p.u('uShadowTexel'), 1 / state.shadow.w, 1 / state.shadow.h);
       bindTex(0, bedTex); gl.uniform1i(p.u('uBed'), 0); bindTex(1, state.shadow.tex); gl.uniform1i(p.u('uShadow'), 1); bindTex(2, state.caustic.tex); gl.uniform1i(p.u('uCaustic'), 2); bindTex(3, floatTex); gl.uniform1i(p.u('uFloat'), 3);
-      bindTex(4, state.cloud.tex); gl.uniform1i(p.u('uCloud'), 4);
+      bindTex(4, cloudTex); gl.uniform1i(p.u('uCloud'), 4);
       drawQuad();
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       drawBatch(batches.under, 0, -.9, env.caustic * .35);  // sharper mip: keeps the koi's scales readable at pond size
@@ -819,7 +848,7 @@ void main(){
       gl.uniform1f(p.u('uCloudShade'), env.cloudShade); gl.uniform1f(p.u('uMist'), env.mist || 0); gl.uniform1f(p.u('uFlash'), env.flash || 0);
       setBed(p); gl.uniform4fv(p.u('uMoonDisc'), env.moonDisc); gl.uniform1f(p.u('uTime'), time);
       bindTex(0, state.scene.tex); gl.uniform1i(p.u('uScene'), 0); bindTex(1, state.surface.tex); gl.uniform1i(p.u('uSurface'), 1);
-      bindTex(2, noiseTex); gl.uniform1i(p.u('uNoise'), 2); bindTex(3, floatTex); gl.uniform1i(p.u('uFloat'), 3); bindTex(4, state.cloud.tex); gl.uniform1i(p.u('uCloud'), 4);
+      bindTex(2, noiseTex); gl.uniform1i(p.u('uNoise'), 2); bindTex(3, floatTex); gl.uniform1i(p.u('uFloat'), 3); bindTex(4, cloudTex); gl.uniform1i(p.u('uCloud'), 4);
       bindTex(5, bedTex); gl.uniform1i(p.u('uBed'), 5);
       drawQuad();
       // Leaves and flowers above the water.
@@ -830,7 +859,7 @@ void main(){
         gl.uniform1f(p.u('uSnow'), env.snowCover || 0); gl.uniform1f(p.u('uSkyK'), env.skyK); gl.uniform3fv(p.u('uSky'), env.sky);
         gl.uniform1f(p.u('uWet'), env.wetCover || 0); gl.uniform1f(p.u('uRain'), env.rainK || 0); gl.uniform1f(p.u('uTime'), time); gl.uniform1f(p.u('uCloudShade'), env.cloudShade);
         gl.uniform1f(p.u('uMist'), env.mist || 0); gl.uniform1f(p.u('uFlash'), env.flash || 0);
-        bindTex(0, bedTex); gl.uniform1i(p.u('uBed'), 0); bindTex(1, state.surface.tex); gl.uniform1i(p.u('uSurface'), 1); bindTex(2, noiseTex); gl.uniform1i(p.u('uNoise'), 2); bindTex(3, state.cloud.tex); gl.uniform1i(p.u('uCloud'), 3);
+        bindTex(0, bedTex); gl.uniform1i(p.u('uBed'), 0); bindTex(1, state.surface.tex); gl.uniform1i(p.u('uSurface'), 1); bindTex(2, noiseTex); gl.uniform1i(p.u('uNoise'), 2); bindTex(3, cloudTex); gl.uniform1i(p.u('uCloud'), 3);
         bindTex(4, floatTex); gl.uniform1i(p.u('uFloat'), 4);
         drawElements(batches.floaters);
       }
@@ -852,10 +881,9 @@ void main(){
     const api = {
       kind: 'webgl2', ripples: !!floatRT, sprites, resize, imageToScreen, setFish, render, prepareBackground, dispose,
       setBackground(image, mask, keepOnly = false) {
-        prepareBackground(image,mask);if(lost)return;
-        bedImage=image;
-        const cached=backgrounds.get(image);bedTex=cached.bed;floatTex=cached.mask;
-        // keepOnly: a phone or the live wallpaper keeps just the season on screen ('lightBackdrops' in app.js).
+        if(disposed||lost)return;
+        bindBackground(image,mask);bedImage=image;floatMask=mask;
+        // keepOnly: release every texture except the selected season.
         // The other beds and masks are several hundred MB of textures; a visited season would otherwise stay
         // resident for the life of the page. Coming back re-uploads it on demand, as a first visit would.
         if (keepOnly) for (const [other, entry] of backgrounds) {
@@ -983,7 +1011,7 @@ void main(){
       resize(w, h, dpr, quality, displayMode = 'auto') {
         if (disposed) return;
         Object.assign(state, { w, h, dpr: Math.min(dpr, 1.5), displayMode });
-        canvas.width = Math.round(w * state.dpr); canvas.height = Math.round(h * state.dpr);
+        canvas.width = Math.max(1, Math.round(w * state.dpr)); canvas.height = Math.max(1, Math.round(h * state.dpr));
         // app.js maps the CSS backdrop with these same corners, including the portrait turn.
         state.bed = fitBed(bedImage.width, bedImage.height, w, h, true, displayMode);
       },
@@ -1043,8 +1071,8 @@ void main(){
   // Returns the renderer and the canvas it drew on (a fresh one if WebGL grabbed the original and then failed).
   // design is the painting's annotation space (POND_MAP.width×height); it defaults to the bed's own
   // pixel size, so a bed already drawn at design resolution behaves exactly as before.
-  function createRenderer(canvas, bedImage, sprites, onLost, floatMask, design, force2D = false) {
-    if (!force2D) try { const r = createGL(canvas, bedImage, sprites, onLost, floatMask, design); if (r) return Object.assign(r, { canvas }); } catch (e) { console.warn('WebGL2 pond unavailable, using 2D', e); }
+  function createRenderer(canvas, bedImage, sprites, onLost, floatMask, design, force2D = false, initialQuality = 'high') {
+    if (!force2D) try { const r = createGL(canvas, bedImage, sprites, onLost, floatMask, design, initialQuality); if (r) return Object.assign(r, { canvas }); } catch (e) { console.warn('WebGL2 pond unavailable, using 2D', e); }
     let target = canvas, r = create2D(target, bedImage, sprites, design, floatMask);
     if (!r) { target = canvas.cloneNode(); canvas.replaceWith(target); r = create2D(target, bedImage, sprites, design, floatMask); }
     return r && Object.assign(r, { canvas: target });

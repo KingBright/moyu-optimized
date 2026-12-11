@@ -31,7 +31,7 @@ function load(recordings = {}) {
     setTimeout: fn => { timers.set(++id, fn); return id; }, clearTimeout: id => timers.delete(id), setInterval: () => ++id, clearInterval() {} };
   vm.runInNewContext(fs.readFileSync(require.resolve('../audio.js'), 'utf8'), context);
   const api = context.window.PondAudio, audio = new api.PondAudio();
-  return { api, audio, timers };
+  return { api, audio, timers, context };
 }
 
 test('旧存档只迁移一次水声与四季音量，保留总音量、开关和后续自定义', () => {
@@ -135,6 +135,27 @@ test('自然录音仅解码一次，加载后交叉淡入，后续换季继续�
   assert.equal(audio.layers.lapping.src.buffer, audio.recordings.lapping);
   const source = audio.layers.lapping.src; audio.configure({ season: 'autumn', weather: 'cloudy' });
   assert.equal(audio.layers.lapping.src, source); assert.equal(audio.context.decodes, 3);
+});
+
+test('静音启动不加载录音，首次开启按需加载，失败可重试且并发请求合并', async () => {
+  const { audio, context } = load();
+  delete context.window.POND_AUDIO;
+  const requests = [];
+  context.document = { createElement: () => ({ remove() {} }), head: { append: script => requests.push(script) } };
+  await audio.setActive(false);
+  assert.equal(requests.length, 0);
+  audio.setup();
+  const failed = audio.prepareRecordings();
+  requests[0].onerror();
+  await failed;
+  const retry = audio.prepareRecordings();
+  assert.equal(audio.prepareRecordings(), retry);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].src, 'assets/audio-data.js');
+  context.window.POND_AUDIO = { lapping: 'UklGRg==' };
+  requests[1].onload();
+  await retry;
+  assert.equal(audio.context.decodes, 1);
 });
 
 test('自然录音内嵌为兼容的 PCM WAV，构建只随包署名、不再重复打包原始 wav', () => {

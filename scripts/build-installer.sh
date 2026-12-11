@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DOTNET="${DOTNET:-$ROOT/.build-tools/dotnet/dotnet}"
+DOTNET="${DOTNET:-$(command -v dotnet || echo "$ROOT/.build-tools/dotnet/dotnet")}"
 VERSION="1.2.9"
 INSTALLER_PROJECT="$ROOT/native/windows/installer"
 PAYLOAD="$INSTALLER_PROJECT/payload.zip"
@@ -11,7 +11,7 @@ OUTPUT="$ROOT/dist/MoYu-$VERSION.exe"
 INSTALLER_INTERMEDIATE="$INSTALLER_PROJECT/bin"
 
 echo "▸ Building Windows application package..."
-DOTNET="$DOTNET" "$ROOT/scripts/build-windows.sh"
+DOTNET="$DOTNET" zsh "$ROOT/scripts/build-windows.sh"
 
 echo "▸ Cleaning old installer output that would pollute the net48 assembly search path..."
 rm -rf "$INSTALLER_INTERMEDIATE" "$INSTALLER_PROJECT/obj"

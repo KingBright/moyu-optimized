@@ -33,7 +33,9 @@ const icon=n=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]||
 function icons(root=document){root.querySelectorAll('[data-icon]').forEach(e=>e.innerHTML=icon(e.dataset.icon));}
 icons();
 let saved=null;try{saved=sanitizeSave(JSON.parse(localStorage.getItem('bichi-pond-v1')??localStorage.getItem('xitan-pond-v1')??localStorage.getItem('bitan-pond-v1')));}catch{}
-const defaults={followDate:true,season:'spring',weather:'sunny',speed:1,turtles:true,turtleCollection:sanitizeTurtles(),crabs:true,butterflies:true,names:false,turtleNames:false,chat:false,quality:'high',displayMode:'auto',screenMode:'single',screenModeSet:false,autoWeather:false,location:null,night:false,feedMode:true,...PondAudio.NATURE_DEFAULTS,rainAmount:.5,snowAmount:.5,soundOn:false,cardCollapsed:false};
+const windowsWallpaperHost=location.hostname==='pond.local'&&!!window.chrome?.webview;
+const qualityFps={high:60,eco:30,ultra:12};
+const defaults={followDate:true,season:'spring',weather:'sunny',speed:1,turtles:true,turtleCollection:sanitizeTurtles(),crabs:true,butterflies:true,names:false,turtleNames:false,chat:false,quality:windowsWallpaperHost?'ultra':'high',displayMode:'auto',screenMode:'single',screenModeSet:false,autoWeather:false,location:null,night:false,feedMode:true,...PondAudio.NATURE_DEFAULTS,rainAmount:.5,snowAmount:.5,soundOn:false,cardCollapsed:false};
 const settings={...defaults};
 // Copy valid values from a stored settings object (this page's save, or one written by another window).
 function readSettings(src){for(const key of ['turtles','crabs','butterflies','names','turtleNames','chat','autoWeather','night','feedMode','sfx','water','weatherSound','soundOn'])if(typeof src[key]==='boolean')settings[key]=src[key];
@@ -46,7 +48,7 @@ function readSettings(src){for(const key of ['turtles','crabs','butterflies','na
   if(['sunny','cloudy','rain','snow'].includes(src.weather))settings.weather=src.weather;
   if(has(SEASONS,src.season))settings.season=src.season;
   settings.speed=clamp(Number(src.speed)||1,.3,2);
-  if(['high','eco'].includes(src.quality))settings.quality=src.quality;
+  if(has(qualityFps,src.quality))settings.quality=src.quality;
   if(['auto','dual','portrait'].includes(src.displayMode))settings.displayMode=src.displayMode;
   // Only a person's own pick beats the default: older saves carry the previous default ("multi")
   // without this marker, and should start on the new default instead of staying multi-screen.
@@ -88,14 +90,11 @@ const wallpaperMode=pageMode==='wallpaper';
 const cornerMode=pageMode==='corner';
 const panelMode=pageMode==='panel';
 const desktopHost=!!window.chrome?.webview||!!window.webkit?.messageHandlers?.pond;
-const lightBackdrops=wallpaperMode||cornerMode||matchMedia('(pointer: coarse)').matches;
-// Only the desktop corner page gets a CPU cache budget; Android's existing policy is unchanged.
-const budgetBackdrops=cornerMode&&!!window.chrome?.webview;
 const BACKGROUND_BUDGET=64*1024*1024;
 if(wallpaperMode)document.body.classList.add('wallpaper');
 if(panelMode)document.body.classList.add('panel-only');
 const prefersReduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-if(prefersReduced&&!saved){settings.speed=.4;settings.quality='eco';document.body.classList.add('reduced-motion');}
+if(prefersReduced&&!saved){settings.speed=.4;if(!windowsWallpaperHost)settings.quality='eco';document.body.classList.add('reduced-motion');}
 // A first visit gets the same 24 koi in every window that opens at once (each desktop screen, say), so they agree from the start.
 const fish=saved?.fish||Array.from({length:24},(_,i)=>({...createFish(i,randomSeed(i*7+3)),id:`koi-${i+1}`}));
 const sound=new PondAudio.PondAudio();sound.configure(settings);
@@ -103,7 +102,7 @@ let canvas=$('#world');const labels=$('#labels');let labelCtx=null;
 const simulation=new PondSimulation(fish,innerWidth,innerHeight,Math.random);
 let width=innerWidth,height=innerHeight,dpr=1,feedMode=settings.feedMode,zen=false,paused=!!window.__pondDesiredPaused,activePanel='',last=0,time=0,lastFrame=0,hostFps=60;
 let previewFish=null,previewTurtle=null,previewCanvas=null,previewSprite=null,previewKey='',weatherData=null,toastTimer=0,persistTimer=0,weatherRequest=0,citySearchController=null,compareWith=null;
-let renderer=null,scene=null,bedImage=null,force2D=false,pondFrameReady=false;
+let renderer=null,scene=null,bedImage=null,force2D=false,pondFrameReady=false,hostOccluded=false;
 let plantLayer=null,calendarBed=null,calendarMask=null,calendarState=null,calendarStamp='';
 const sprites=PondArt.miscSprites(panelMode),spriteCache=new Map(),turtlePreviewSprites=new Map(),PREVIEW_K=4.6;
 let backgroundSeason=null,pendingSeason=null,seasonRequest=0,lotusArtworkReady=false;
@@ -111,7 +110,6 @@ const backgroundCache=new Map();
 const backgroundMasks=new Map();
 const backgroundSizes=new Map();
 function trimBackgroundCache(){
-  if(!budgetBackdrops)return;
   let bytes=0;
   for(const [season,size] of backgroundSizes){const mask=backgroundMasks.get(season);bytes+=size+(mask?mask.width*mask.height*4:0);}
   // Current and in-flight selected seasons are pinned. The temporary two-season switch peak is intentional.
@@ -124,39 +122,17 @@ function trimBackgroundCache(){
     if(mask){mask.width=mask.height=1;}
   }
 }
-let backgroundWarmGeneration=0;
 function backgroundMask(season,image){
   if(calendarBed)return calendarMask||(calendarMask=window.PondCalendar.mask());
   if(!backgroundMasks.has(season))backgroundMasks.set(season,PondScene.floatMask(image.naturalWidth,image.naturalHeight,season,image));
   return backgroundMasks.get(season);
-}
-const inIdle=job=>window.requestIdleCallback?requestIdleCallback(job,{timeout:1500}):setTimeout(job,120);
-function warmBackgrounds(){
-  if(lightBackdrops||panelMode)return;
-  if(calendarBed)return;
-  const generation=++backgroundWarmGeneration;
-  const remaining=Object.keys(SEASONS).filter(s=>s!==backgroundSeason);
-  const next=()=>inIdle(async()=>{
-    if(generation!==backgroundWarmGeneration||!remaining.length)return;
-    if(document.hidden||paused){next();return;}
-    const season=remaining.shift();
-    try{
-      const image=await loadBackground(season);
-      inIdle(()=>{
-        if(generation!==backgroundWarmGeneration)return;
-        if(document.hidden||paused){remaining.unshift(season);next();return;}
-        renderer?.prepareBackground(image,backgroundMask(season,image));next();
-      });
-    }catch{next();}
-  });
-  next();
 }
 // Several pages can share one pond (the desktop wallpaper on each screen plus its interactive window, the Android
 // wallpaper and its app, or browser tabs); each host passes a page's saves to the others (see __pondSync).
 // rev stamps the last change a person made (settings, names, fish added or let go); eating only bumps counts, which merge.
 const editSignature=()=>JSON.stringify([settings,simulation.fish.map(f=>[f.id,f.name,f.palette,f.size,f.seed,marksHash(f.marks)])]);
 let rev=Number(saved?.rev)||0,editSig=editSignature();
-function persist(){const sig=editSignature();if(sig!==editSig)rev=Date.now();editSig=sig;
+function persist(){const sig=editSignature();if(sig!==editSig)rev=Math.max(rev+1,Date.now());editSig=sig;
   // Who each koi swims beside is only known to a running pond; record it so a panel can show it too.
   if(simulation.bonds&&simulation.bonds.size)for(const f of simulation.fish){const b=simulation.bestFriend(f);f.friend=b?b.id:null;}
   // Pellets eaten since the last save go into today's tally; only the last seven days are kept.
@@ -201,7 +177,7 @@ function toast(message){
 // Draw at the screen's full pixel density (phones are 2.5–3.5×; the canvas size cap in the renderer keeps big
 // desktop screens in check). A device that cannot keep up steps down in two stages, never below 1×, for this session.
 const perf={t:0,n:0,level:0,scales:[1,.72,.5]};
-const targetFps=()=>Math.min(hostFps,settings.quality==='eco'?30:60);
+const targetFps=()=>Math.min(hostFps,qualityFps[settings.quality]);
 function syncBackdrop(){
   const bed=$('.pond-bed');
   if(!renderer){
@@ -224,7 +200,9 @@ function syncLabelCanvas(active=!panelMode&&(settings.names||settings.turtleName
   return active;
 }
 function resize(){
-  width=innerWidth;height=innerHeight;dpr=settings.quality==='eco'?1:Math.max(1,Math.min(devicePixelRatio||1,3)*perf.scales[perf.level]);
+  width=innerWidth;height=innerHeight;
+  if(settings.quality==='ultra')dpr=Math.min(.5,Math.sqrt(960*540/Math.max(1,width*height)));
+  else dpr=settings.quality==='eco'?1:Math.max(1,Math.min(devicePixelRatio||1,3)*perf.scales[perf.level]);
   simulation.width=width;simulation.height=height;simulation.scale=clamp(Math.min(width,height)/720,.66,1.25);
   syncLabelCanvas();
   if(renderer){
@@ -335,7 +313,7 @@ function createPond(){
   const source=canvas;
   const next=PondGL.createRenderer(source,bedImage,sprites,()=>{
     if(renderer?.canvas===source)recoverRenderer('WebGL context lost');
-  },backgroundMask(backgroundSeason,bedImage),{width:POND_MAP.width,height:POND_MAP.height},force2D);
+  },backgroundMask(backgroundSeason,bedImage),{width:POND_MAP.width,height:POND_MAP.height},force2D,settings.quality);
   renderer=next;
   if(!next){toast('当前浏览器无法绘制池塘');return;}
   if(next.canvas!==canvas){canvas=next.canvas;bindCanvas();}
@@ -348,7 +326,6 @@ function createPond(){
   resize();if(renderer!==next)return;
   scene.update(0,settings);scene.setLook(settings.weather,settings.night,undefined,settings,twilightNightK());
   simulation.fish.forEach(f=>f.spriteReady=false);uploadSprites();
-  warmBackgrounds();
 }
 function drawLabels(){
   const chats=scene&&scene.chats&&scene.chats.length?scene.chats:null;
@@ -410,13 +387,13 @@ function drawPreview(dt){
   if(previewTurtle){const c=previewCanvas.getContext('2d');c.clearRect(0,0,previewCanvas.width,previewCanvas.height);previewTurtle.stroke+=dt*3;PondScene.drawTurtle2D(c,previewTurtle,turtleParts(previewTurtle.variant),previewCanvas.width*.5,previewCanvas.height*.5,4);return;}
   if(!previewFish)return;
   const c=previewCanvas.getContext('2d'),key=spriteKey(previewFish);c.clearRect(0,0,previewCanvas.width,previewCanvas.height);
-  if(key!==previewKey){previewSprite=PondArt.fishSprite(previewFish,5,previewSprite);previewKey=key;}
+  if(key!==previewKey){previewSprite=PondArt.fishSprite(previewFish,5,previewSprite,true);previewKey=key;}
   if(!previewFish.painting)previewFish.phase+=dt*Math.PI*2*fishMotion(previewFish).previewHz;
   PondScene.drawKoi2D(c,previewFish,previewSprite,sprites,previewCanvas.width*.53,previewCanvas.height*.5,0,fishSize(previewFish)*PREVIEW_K,previewFish.painting?0:.5);
 }
 // One animation loop for the page. It is started separately from start(), which waits on the season's
 // artwork and weather: a panel can be open before that finishes, and its preview still needs to move.
-let frameStarted=false,frameHandle=0,nextFrameAt=0,lastFrameInterval=0,appDisposed=false;
+let frameStarted=false,frameHandle=0,frameTimer=0,nextFrameAt=0,lastFrameInterval=0,appDisposed=false;
 let lastAutoSave=Date.now();
 function frameDue(now,interval){
   if(interval!==lastFrameInterval){lastFrameInterval=interval;nextFrameAt=now;}
@@ -428,13 +405,17 @@ function frameDue(now,interval){
 // (Wallpaper Engine starting with Windows), where the first rAF may not arrive for a while.
 function ensureFrame(){if(frameStarted||appDisposed)return;frameStarted=true;last=0;nextFrameAt=0;frame(performance.now());}
 function frame(now){
-  frameHandle=0;if(appDisposed){frameStarted=false;return;}
+  frameHandle=0;frameTimer=0;if(appDisposed){frameStarted=false;return;}
   if(panelMode&&(!previewCanvas||(!previewFish&&!previewTurtle)||!dialog.open||document.hidden||paused)){frameStarted=false;last=0;return;}
-  if(!panelMode&&(paused||(document.hidden&&pondFrameReady))){frameStarted=false;last=0;return;}
-  frameHandle=requestAnimationFrame(frame);
+  if(!panelMode&&(paused||((document.hidden||hostOccluded)&&pondFrameReady))){frameStarted=false;last=0;return;}
   const frameInterval=1000/(panelMode?30:targetFps());
-  if(!frameDue(now,frameInterval))return;
-  lastFrame=now;const elapsed=last?(now-last)/1000:.016,dt=Math.min(elapsed,.05);last=now;
+  const due=frameDue(now,frameInterval);
+  // Let the CPU sleep between sparse frames, including on high-refresh desktop monitors.
+  if(!panelMode&&settings.quality==='ultra'){
+    frameTimer=setTimeout(()=>frame(performance.now()),Math.max(1,Math.ceil(nextFrameAt-performance.now())));
+  }else frameHandle=requestAnimationFrame(frame);
+  if(!due)return;
+  lastFrame=now;const elapsed=last?(now-last)/1000:.016,dt=Math.min(elapsed,!panelMode&&settings.quality==='ultra' ? .2 : .05);last=now;
   if(panelMode){drawPreview(dt);return;}
   drawPreview(dt);
   if(paused||!renderer)return;
@@ -445,7 +426,11 @@ function frame(now){
   if(time>4&&perf.level<2&&dpr>1){perf.t+=elapsed;perf.n++;if(perf.t>5){const fps=perf.n/perf.t;if(fps<targetFps()*.75){perf.level++;resize();if(!wallpaperMode)toast('已自动调低画面精度，让池塘保持流畅');}perf.log=fps;perf.t=perf.n=0;}}
   // A status line in the host's log now and then (Android logcat, WebView2 dev tools) for checking a device.
   if(time>=(perf.next??8)){perf.next=time+60;console.info(`[pond] ${Math.round(perf.log||0)} fps · ${dpr.toFixed(2)}x · ${renderer.canvas.width}×${renderer.canvas.height} · level ${perf.level}`);}
-  const eaten=simulation.totalEaten;simulation.step(dt,settings.speed);if(eaten!==simulation.totalEaten)scheduleSave();
+  const eaten=simulation.totalEaten;
+  // The integrator accepts at most 50 ms per step. Preserve swimming speed and pellet ages at 12 fps.
+  const steps=Math.max(1,Math.ceil(dt/.05));
+  for(let step=0;step<steps;step++)simulation.step(dt/steps,settings.speed);
+  if(eaten!==simulation.totalEaten)scheduleSave();
   const simEvents=simulation.events;
   for(let i=0;i<simEvents.length;i++){const e=simEvents[i];if(e.type==='eat'){const flower=!!e.flower;scene.drop(e.x,e.y,(flower?8:5)*scene.scale,flower ? .4 : .3);if(sound.active)sound.gulp();}}
   simEvents.length=0;
@@ -522,7 +507,7 @@ async function syncSeason(){
     $('.pond-bed').style.backgroundImage=`url("${SEASONS[season].image}")`;
     document.body.dataset.season=season;$('#season-label').textContent=SEASONS[season].title;
     if(renderer){
-      try{renderer.setBackground(image,backgroundMask(season,image),lightBackdrops);}
+      try{renderer.setBackground(image,backgroundMask(season,image),true);}
       catch(error){recoverRenderer(error);}
       if(renderer){syncBackdrop();scene.setSeason(season);scene.layout(width,height);syncShelters();}
     }else createPond();
@@ -1233,7 +1218,7 @@ addEventListener('online',()=>weatherWake(0));
 addEventListener('focus',()=>weatherWake(WEATHER_FRESH));
 addEventListener('pageshow',event=>{if(event.persisted)weatherWake(WEATHER_FRESH);});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)weatherWake(WEATHER_FRESH);});
-function renderSettings(){$('#panel-content').innerHTML=`<p class="description">把这方小天地，调成你喜欢的模样。</p><div class="setting-row"><div>游动速度<small>慢一点，也是一种生活</small></div><input id="swim-speed" type="range" aria-label="游动速度" min="0.3" max="2" step="0.1" value="${settings.speed}"/></div>${[['turtles','小乌龟','种类、名字与数量可在「我的乌龟」中配置'],['crabs','小螃蟹','在池边石头上横着走，一有动静就钻进水里'],['butterflies','蝴蝶与蜻蜓','春夏秋随季节出现，冬季隐藏；夏夜萤火点点'],['names','锦鲤名字','锦鲤的名字浮在水面'],['turtleNames','乌龟名字','乌龟的名字写在龟背上'],['chat','好友对话','两尾常在一处的鱼靠近时，会小声聊上一句']].map(([k,n,d])=>`<div class="setting-row"><div>${n}<small>${d}</small></div><input data-setting="${k}" type="checkbox" aria-label="${n}" ${settings[k]?'checked':''}/></div>`).join('')}<div class="setting-row"><div>画面品质<small>节能模式限制至 30 帧</small></div><select id="quality" aria-label="画面品质"><option value="high" ${settings.quality==='high'?'selected':''}>细腻 · 60 帧</option><option value="eco" ${settings.quality==='eco'?'selected':''}>节能 · 30 帧</option></select></div><h3>声音</h3><div class="setting-row"><div>总音量<small>卡片顶部的声音图标可随时开关全部声音</small></div><input id="volume" type="range" aria-label="总音量" min="0" max="1" step="0.05" value="${settings.volume}"/></div>${[['water','waterVol','池水轻漾','轻柔池水作背景，音量可以单独调整'],['weatherSound','weatherVol','四季环境音','春听鸟鸣，夏听蝉鸣，秋听叶响，冬听轻风；雨雪随天气变化']].map(([k,v,n,d])=>`<div class="setting-row"><div>${n}<small>${d}</small></div><div class="sound-ctl"><input data-vol="${v}" type="range" aria-label="${n}音量" min="0" max="1" step="0.05" value="${settings[v]}"/><input data-sound="${k}" type="checkbox" aria-label="${n}" ${settings[k]?'checked':''}/></div></div>`).join('')}<div class="setting-row"><div>互动水声<small>投喂、吞食与轻点水面的声音</small></div><input data-sound="sfx" type="checkbox" aria-label="互动水声" ${settings.sfx?'checked':''}/></div>${window.PondHost?`<div class="setting-row"><div>手机动态壁纸<small id="wallpaper-note">${PondHost.isWallpaperActive()?'池塘已在桌面上 · 轻点桌面空白处投喂':'把池塘设为手机桌面背景'}${PondHost.wallpaperStatus?.()?`<br>壁纸状态：${PondHost.wallpaperStatus().replace(/[<>&]/g,'')}`:''}</small></div><button id="set-wallpaper" class="secondary">设为壁纸</button></div>`:''}`;const layoutRow=`<div class="setting-row"><div>显示布局<small>底图方向：自动适配在竖屏窗口里旋转，双屏独立保持横向</small></div><select id="display-mode" aria-label="显示布局"><option value="auto" ${settings.displayMode==='auto'?'selected':''}>自动适配</option><option value="dual" ${settings.displayMode==='dual'?'selected':''}>双屏独立</option><option value="portrait" ${settings.displayMode==='portrait'?'selected':''}>竖屏适配</option></select></div>`;
+function renderSettings(){$('#panel-content').innerHTML=`<p class="description">把这方小天地，调成你喜欢的模样。</p><div class="setting-row"><div>游动速度<small>慢一点，也是一种生活</small></div><input id="swim-speed" type="range" aria-label="游动速度" min="0.3" max="2" step="0.1" value="${settings.speed}"/></div>${[['turtles','小乌龟','种类、名字与数量可在「我的乌龟」中配置'],['crabs','小螃蟹','在池边石头上横着走，一有动静就钻进水里'],['butterflies','蝴蝶与蜻蜓','春夏秋随季节出现，冬季隐藏；夏夜萤火点点'],['names','锦鲤名字','锦鲤的名字浮在水面'],['turtleNames','乌龟名字','乌龟的名字写在龟背上'],['chat','好友对话','两尾常在一处的鱼靠近时，会小声聊上一句']].map(([k,n,d])=>`<div class="setting-row"><div>${n}<small>${d}</small></div><input data-setting="${k}" type="checkbox" aria-label="${n}" ${settings[k]?'checked':''}/></div>`).join('')}<div class="setting-row"><div>画面品质<small>极省电保留鱼群游动，降低水面精度</small></div><select id="quality" aria-label="画面品质"><option value="high" ${settings.quality==='high'?'selected':''}>细腻 · 60 帧</option><option value="eco" ${settings.quality==='eco'?'selected':''}>节能 · 30 帧</option><option value="ultra" ${settings.quality==='ultra'?'selected':''}>极省电 · 12 帧</option></select></div><h3>声音</h3><div class="setting-row"><div>总音量<small>卡片顶部的声音图标可随时开关全部声音</small></div><input id="volume" type="range" aria-label="总音量" min="0" max="1" step="0.05" value="${settings.volume}"/></div>${[['water','waterVol','池水轻漾','轻柔池水作背景，音量可以单独调整'],['weatherSound','weatherVol','四季环境音','春听鸟鸣，夏听蝉鸣，秋听叶响，冬听轻风；雨雪随天气变化']].map(([k,v,n,d])=>`<div class="setting-row"><div>${n}<small>${d}</small></div><div class="sound-ctl"><input data-vol="${v}" type="range" aria-label="${n}音量" min="0" max="1" step="0.05" value="${settings[v]}"/><input data-sound="${k}" type="checkbox" aria-label="${n}" ${settings[k]?'checked':''}/></div></div>`).join('')}<div class="setting-row"><div>互动水声<small>投喂、吞食与轻点水面的声音</small></div><input data-sound="sfx" type="checkbox" aria-label="互动水声" ${settings.sfx?'checked':''}/></div>${window.PondHost?`<div class="setting-row"><div>手机动态壁纸<small id="wallpaper-note">${PondHost.isWallpaperActive()?'池塘已在桌面上 · 轻点桌面空白处投喂':'把池塘设为手机桌面背景'}${PondHost.wallpaperStatus?.()?`<br>壁纸状态：${PondHost.wallpaperStatus().replace(/[<>&]/g,'')}`:''}</small></div><button id="set-wallpaper" class="secondary">设为壁纸</button></div>`:''}`;const layoutRow=`<div class="setting-row"><div>显示布局<small>底图方向：自动适配在竖屏窗口里旋转，双屏独立保持横向</small></div><select id="display-mode" aria-label="显示布局"><option value="auto" ${settings.displayMode==='auto'?'selected':''}>自动适配</option><option value="dual" ${settings.displayMode==='dual'?'selected':''}>双屏独立</option><option value="portrait" ${settings.displayMode==='portrait'?'selected':''}>竖屏适配</option></select></div>`;
 const screenRow=desktopHost?`<div class="setting-row"><div>屏幕显示<small>单屏只在主屏显示池塘；多屏每块屏幕各自一个池塘；共用把所有屏幕拼成一个池塘</small></div><select id="screen-mode" aria-label="屏幕显示"><option value="single" ${settings.screenMode==='single'?'selected':''}>单屏幕显示</option><option value="multi" ${settings.screenMode==='multi'?'selected':''}>多屏幕显示</option><option value="shared" ${settings.screenMode==='shared'?'selected':''}>多屏共用显示</option></select></div>`:'';
 $('#panel-content').insertAdjacentHTML('afterbegin',screenRow+layoutRow);
   const turtleRow=$('[data-setting="turtles"]').closest('.setting-row');const manageTurtles=document.createElement('button');manageTurtles.type='button';manageTurtles.className='edit-fish';manageTurtles.textContent='管理乌龟 →';manageTurtles.addEventListener('click',()=>openPanel('turtles'));turtleRow.append(manageTurtles);
@@ -1281,8 +1266,8 @@ if(settings.soundOn)syncSound();
 document.addEventListener('visibilitychange',()=>{last=0;nextFrameAt=0;syncAudioVisibility();if(document.hidden)persist();else if(renderer||panelMode&&previewCanvas)ensureFrame();armCardIdle();});
 addEventListener('pagehide',event=>{persist();if(!event.persisted)disposePage();});
 function disposePage(){
-  if(appDisposed)return;appDisposed=true;seasonRequest++;backgroundWarmGeneration++;
-  cancelAnimationFrame(frameHandle);cancelAnimationFrame(resizeHandle);frameStarted=false;
+  if(appDisposed)return;appDisposed=true;seasonRequest++;
+  clearTimeout(frameTimer);cancelAnimationFrame(frameHandle);cancelAnimationFrame(resizeHandle);frameStarted=false;
   renderer?.dispose?.();renderer=null;scene=null;bedImage=null;
   plantLayer?.dispose();plantLayer=null;calendarBed=null;if(calendarMask)calendarMask.width=calendarMask.height=1;calendarMask=null;
   backgroundCache.clear();backgroundSizes.clear();for(const mask of backgroundMasks.values())mask.width=mask.height=1;backgroundMasks.clear();
@@ -1290,6 +1275,12 @@ function disposePage(){
   clearInterval(clockTimer);clearInterval(weatherTimer);clearTimeout(weatherRetryTimer);clearTimeout(persistTimer);clearTimeout(cardIdleTimer);clearTimeout(tipTimer);clearTimeout(arriveTimer);clearTimeout(toastTimer);
   citySearchController?.abort();sound.context?.close?.().catch(()=>{});
 }
+// AppKit can detect a fully covered window while its page still reports visible.
+window.__pondSetOccluded=value=>{
+  if(hostOccluded===value)return;
+  hostOccluded=value;last=0;nextFrameAt=0;
+  if(!value&&!paused&&renderer)ensureFrame();
+};
 function setPausedState(value){paused=!!value;last=0;nextFrameAt=0;syncAudioVisibility();if(!paused&&(renderer||panelMode&&previewCanvas))ensureFrame();}
 // For a host app (the macOS menu-bar item, the Windows tray): switch weather, night or sound, pause the pond, read the current state.
 window.pondControl={

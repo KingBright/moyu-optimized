@@ -150,13 +150,24 @@
     }
     prepareRecordings() {
       if (this.recordingsReady) return this.recordingsReady;
-      this.recordingsReady = Promise.allSettled(Object.entries(root.POND_AUDIO || {}).map(async ([name, encoded]) => {
-        const binary = atob(encoded), bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+      const load = root.POND_AUDIO ? Promise.resolve() : new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = 'assets/audio-data.js';
+        script.onload = resolve;
+        script.onerror = () => { script.remove(); reject(Error('audio-data.js')); };
+        document.head.append(script);
+      });
+      this.recordingsReady = load.then(() => Promise.allSettled(Object.entries(root.POND_AUDIO || {}).map(async ([name, encoded]) => {
+        const binary = atob(encoded), bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
         this.recordings[name] = await this.context.decodeAudioData(bytes.buffer);
-      })).then(results => {
+      }))).then(results => {
         if (results.some(r => r.status === 'rejected')) console.warn('Some pond field recordings could not be decoded; using the local fallback.');
         if (Object.keys(this.recordings).length) console.info(`[pond audio] field recordings ready: ${Object.keys(this.recordings).join(', ')}`);
         if (this.active) this.refresh();
+      }).catch(() => {
+        this.recordingsReady = null; // Retry on the next sound activation.
+        console.warn('Pond field recordings unavailable; using the local fallback.');
       });
       return this.recordingsReady;
     }

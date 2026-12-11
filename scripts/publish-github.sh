@@ -1,11 +1,13 @@
 #!/bin/zsh
-# MoYu · publish to GitHub: create the public repository (if needed), push, and release every app.
+# MoYu · publish to GitHub: push to the fork and release the built apps.
 # Needs the GitHub CLI signed in to the owning account:  gh auth login
 # Builds are taken from dist/ (run the scripts/build-*.sh first), renamed to plain ASCII for the release.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-REPO="${REPO:-YYTT20261026/moyu}"
+REPO="${REPO:-KingBright/moyu-optimized}"
 VERSION="${VERSION:-1.2.9}"
+RELEASE_TAG="${RELEASE_TAG:-v$VERSION-optimized.1}"
+BRANCH="${BRANCH:-optimized}"
 GH="${GH:-$(command -v gh || true)}"
 [[ -n "$GH" ]] || { echo "GitHub CLI not found: https://cli.github.com (or set GH=/path/to/gh)"; exit 1; }
 "$GH" auth status >/dev/null 2>&1 || { echo "Sign in first:  gh auth login"; exit 1; }
@@ -17,38 +19,33 @@ OUT="$ROOT/build/release"; rm -rf "$OUT"; mkdir -p "$OUT"
 # later on a Mac and upload the arch-named file.
 found=0
 for dmg in "dist/MoYu-$VERSION-macOS-"*.dmg(N); do
-  cp "$dmg" "$OUT/$(basename "$dmg")"
+  name="${dmg##*/}"
+  cp "$dmg" "$OUT/${name/MoYu-$VERSION-/MoYu-$VERSION-optimized-}"
   found=1
 done
 if [ "$found" = 0 ] && [ -f "dist/MoYu-$VERSION.dmg" ]; then
-  cp "dist/MoYu-$VERSION.dmg" "$OUT/MoYu-$VERSION-macOS.dmg"
+  cp "dist/MoYu-$VERSION.dmg" "$OUT/MoYu-$VERSION-optimized-macOS.dmg"
   found=1
 fi
 if [ "$found" = 0 ]; then
   echo "  (no macOS dmg in dist; build it on a Mac and upload afterwards)"
 fi
-cp "dist/MoYu-Windows-$VERSION.zip" "$OUT/MoYu-$VERSION-Windows.zip"
-cp "dist/MoYu.apk" "$OUT/MoYu-$VERSION-Android.apk"
-if [[ -f "dist/MoYu-$VERSION-Tablet.apk" ]]; then
-  cp "dist/MoYu-$VERSION-Tablet.apk" "$OUT/MoYu-$VERSION-Tablet.apk"
+cp "dist/MoYu-Windows-$VERSION.zip" "$OUT/MoYu-$VERSION-optimized-Windows.zip"
+if [[ -f dist/MoYu.apk ]]; then
+  cp dist/MoYu.apk "$OUT/MoYu-$VERSION-optimized-Android.apk"
 fi
-cp "dist/MoYu-$VERSION.exe" "$OUT/MoYu-$VERSION.exe"
-(cd dist && zip -qr -X "$OUT/MoYu-$VERSION-Web.zip" index.html style.css core.js art.js gl.js scene.js audio.js app.js project.json assets -x '*.DS_Store')
+if [[ -f "dist/MoYu-$VERSION-Tablet.apk" ]]; then
+  cp "dist/MoYu-$VERSION-Tablet.apk" "$OUT/MoYu-$VERSION-optimized-Tablet.apk"
+fi
+cp "dist/MoYu-$VERSION.exe" "$OUT/MoYu-$VERSION-optimized-Windows.exe"
+(cd dist && zip -qr -X "$OUT/MoYu-$VERSION-optimized-Web.zip" index.html style.css core.js art.js gl.js scene.js audio.js app.js project.json assets -x '*.DS_Store')
 (cd "$OUT" && shasum -a 256 MoYu-* > SHA256SUMS.txt)
 
 echo "▸ Repository $REPO…"
-if ! "$GH" repo view "$REPO" >/dev/null 2>&1; then
-  "$GH" repo create "$REPO" --public --description "MoYu · 锦鲤池塘动态壁纸（macOS / Windows / Android / Web）"
-fi
-"$GH" auth setup-git
-# Push to the repository this release targets, not to a possibly different "origin" (an upstream fork).
-git push "https://github.com/$REPO.git" HEAD:main
+git push "https://github.com/$REPO.git" "HEAD:refs/heads/$BRANCH"
 
-echo "▸ Release v$VERSION…"
-NOTES="docs/release-notes-$VERSION.md"
-if "$GH" release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; then
-  "$GH" release upload "v$VERSION" "$OUT"/* --repo "$REPO" --clobber
-else
-  "$GH" release create "v$VERSION" "$OUT"/* --repo "$REPO" --title "MoYu v$VERSION" --notes-file "$NOTES"
-fi
-echo "✓ https://github.com/$REPO/releases/tag/v$VERSION"
+echo "▸ Release $RELEASE_TAG…"
+NOTES="docs/release-notes-${RELEASE_TAG#v}.md"
+"$GH" release create "$RELEASE_TAG" "$OUT"/* --repo "$REPO" --target "$(git rev-parse HEAD)" --latest \
+  --title "MoYu Optimized ${RELEASE_TAG#v}" --notes-file "$NOTES"
+echo "✓ https://github.com/$REPO/releases/tag/$RELEASE_TAG"

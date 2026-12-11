@@ -122,8 +122,10 @@ test('WebGL dispose 完整释放所有类型、四季纹理和改尺寸后的目
   assert.equal(mock.created.get('VertexArray').length, 2);
   renderer.resize(1280, 720, 1, 'high');
   for (let i = 0; i < 3; i++) renderer.prepareBackground({ width: 2560, height: 1440 }, mock.mask);
-  assert.equal(mock.created.get('Texture').length, 18);
+  renderer.render(0, 1 / 60, { ...env, cloudCover: .5 });
+  assert.equal(mock.created.get('Texture').length, 20);
   renderer.resize(390, 844, 2, 'high');
+  renderer.render(0, 1 / 60, { ...env, cloudCover: .5 });
   assert.equal(mock.created.get('Framebuffer').length, 14);
   assert.equal(mock.deleted.get('Framebuffer').length, 7, '改尺寸时先释放旧目标');
   renderer.render(0, 1 / 60, env);

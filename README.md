@@ -1,11 +1,13 @@
 <p align="center"><img src="docs/screenshots/icon.png" width="128" alt="MoYu 图标"></p>
 
-<h1 align="center">MoYu</h1>
+<h1 align="center">MoYu Optimized · 摸鱼性能优化版</h1>
 
 <p align="center">把池塘放到桌面下面：锦鲤悠游、四季花开、雨打荷叶，轻轻一点就来抢食。<br>
 macOS · Windows · Android 动态壁纸，也能在浏览器和 Wallpaper Engine 里运行。</p>
 
-<p align="center"><a href="https://github.com/YYTT20261026/moyu/releases/latest"><b>⬇ 下载最新版本</b></a></p>
+原项目由 **YYTT20261026** 开发。**KingBright** 的这个分支基于 MoYu 1.2.9，新增持续游动的极省电档，并优化鱼群模拟、季节贴图、声音加载和后台渲染。[原始项目](https://github.com/YYTT20261026/moyu) · [优化起点 edfaa7a](https://github.com/YYTT20261026/moyu/tree/edfaa7ae24979a965f84b442f0f88e0e6c426e26)
+
+<p align="center"><a href="https://github.com/KingBright/moyu-optimized/releases/latest"><b>下载性能优化版</b></a></p>
 
 ![MoYu 秋季池塘](docs/screenshots/macos-current.jpg)
 
@@ -17,18 +19,17 @@ macOS · Windows · Android 动态壁纸，也能在浏览器和 Wallpaper Engin
 
 ## 下载
 
-在 [Releases](https://github.com/YYTT20261026/moyu/releases/latest) 下载对应平台的安装包：
-
-| 平台 | 文件 | 说明 |
+| 平台 | 直接下载 | 使用方法 |
 | --- | --- | --- |
-| macOS 12+（Apple 芯片） | `MoYu-<版本>-macOS-arm64.dmg` | 打开后拖进「应用程序」，双击运行，池塘即成为每块屏幕的桌面背景；菜单栏 🐟 控制。首次打开请右键 →「打开」（未经 Apple 公证） |
-| Windows 10 / 11 | `MoYu-<版本>.exe` | 双击即安装到当前用户目录（`%LOCALAPPDATA%\Programs\MoYu`），无需管理员权限；自动创建桌面与开始菜单快捷方式，并提供卸载入口。便携版为 `MoYu-<版本>-Windows.zip`，解压后双击 `BichiPond.exe` |
-| Android 7.0+ | `MoYu-<版本>-Android.apk` | 安装后第一次打开即进入动态壁纸预览，点「设置壁纸」 |
-| 浏览器 / Wallpaper Engine | `MoYu-<版本>-Web.zip` | 解压后打开 `index.html`，或在 Wallpaper Engine 中导入该文件夹 |
+| Windows 10 / 11 | [安装包 EXE](https://github.com/KingBright/moyu-optimized/releases/download/v1.2.9-optimized.1/MoYu-1.2.9-optimized-Windows.exe) · [便携 ZIP](https://github.com/KingBright/moyu-optimized/releases/download/v1.2.9-optimized.1/MoYu-1.2.9-optimized-Windows.zip) | 双击安装包，或解压整个便携包后运行 `BichiPond.exe`。需要 Microsoft Edge WebView2 运行时。 |
+| macOS 12+，Apple 芯片 | [磁盘映像 DMG](https://github.com/KingBright/moyu-optimized/releases/download/v1.2.9-optimized.1/MoYu-1.2.9-optimized-macOS-arm64.dmg) | 打开后将应用拖入「应用程序」。此构建使用临时签名，未经 Apple 公证。 |
+| 浏览器 / Wallpaper Engine | [离线网页 ZIP](https://github.com/KingBright/moyu-optimized/releases/download/v1.2.9-optimized.1/MoYu-1.2.9-optimized-Web.zip) | 解压后打开 `index.html`，或在 Wallpaper Engine 导入该文件夹。 |
+
+Windows 独立版首次启动默认 12 帧，已有存档沿用之前的画质。在「设置 → 画面品质」可以切换到 30 或 60 帧。Android 的已发布安装包由原项目提供。[上游 Releases](https://github.com/YYTT20261026/moyu/releases) · [优化版实测与发布说明](docs/release-notes-1.2.9-optimized.1.md)
 
 iPhone：iOS 不允许第三方应用提供动态壁纸，因此没有 iPhone 版本；可以在 Safari 中打开网页版全屏观赏。
 
-> 本项目根据一段[抖音视频](https://www.douyin.com/video/7688973095907232741)独立实现，非原作者官方作品；插画和自然录音来源见文末「素材与服务」。
+> 上游 MoYu 根据一段[抖音视频](https://www.douyin.com/video/7688973095907232741)独立实现，非原作者官方作品；插画和自然录音来源见文末「素材与服务」。
 
 ## 本地运行与开发
 
@@ -117,11 +118,11 @@ npm run build
 
 改变底图构图后，请同步更新 `core.js` 中的 `POND_MAPS` 水域边界及 `scene.js` 的场景标注；仅缩放同一画面至 4K 不需要修改标注。运行 `npm run build`（或 `node scripts/embed.mjs`）会验证现有四张 4K PNG、生成缩略图及 JPEG q90 内嵌版本；构建不再依赖旧原图，也不改写底图。
 
-发布到 GitHub（创建公开仓库、推送代码，并把 `dist/` 中的各平台安装包发布为 Release）：
+发布脚本将当前提交推送到本分支的公开仓库，并将已构建的安装包发布到 GitHub Releases。
 
 ```sh
 gh auth login              # 首次使用时登录
-./scripts/publish-github.sh
+zsh scripts/publish-github.sh
 ```
 
 ## 素材与服务

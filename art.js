@@ -91,20 +91,39 @@
   // Writes into SC: r = distance from its centre (1 = free edge), id, its centre in body coordinates, and
   // dx = how far forward of its centre the point lies (−1 tail side … +1 head side, where it tucks under its neighbour).
   const SC = { r: 2, id: 0, x: 0, y: 0, dx: 0 };
-  function scaleAt(x, y, w, size = 1, shape = 'koi') {
+  // All pixels on a fish share the same scale lattice. Generate the jittered
+  // centres once per lattice row, including the neighbouring cells we probe.
+  function scaleSampler(size, shape) {
     const dragon = shape === 'dragon', small = shape === 'medaka' || shape === 'guppy';
-    const ys = Math.asin(Math.max(-.999, Math.min(.999, y / w))) * w;
-    const sx = (dragon ? 2.7 : small ? 1.15 : 1.85) * size, sy = (dragon ? 2.2 : small ? .95 : 1.55) * size, R = sx * (dragon ? .78 : .74), row = Math.round(ys / sy);
-    let best = -1e9; SC.r = 2;
-    for (let rr = row - 1; rr <= row + 1; rr++) {
-      const cy = rr * sy, off = (rr & 1) ? sx * .5 : 0, col = Math.round((x - off) / sx);
-      for (let cc = col - 1; cc <= col + 1; cc++) {
-        // Real scales are not a perfect lattice: each sits a little off its neighbours.
-        const cx = cc * sx + off + (hash(rr * 13.1 + cc * 7.7) - .5) * sx * .22, d = Math.hypot(x - cx, ys - cy - (hash(rr * 5.3 - cc * 11.9) - .5) * sy * .18);
-        if (d < R && cx > best) { best = cx; SC.r = d / R; SC.id = rr * 997 + cc; SC.x = cx; SC.dx = (x - cx) / R; SC.y = Math.sin(Math.max(-1.5, Math.min(1.5, cy / w))) * w; }
+    const sx = (dragon ? 2.7 : small ? 1.15 : 1.85) * size, sy = (dragon ? 2.2 : small ? .95 : 1.55) * size;
+    const R = sx * (dragon ? .78 : .74), first = Math.floor(BODY.left / sx) - 2;
+    const last = Math.ceil((BODY.left + BODY.width) / sx) + 2, rows = new Map();
+    function centres(rr) {
+      let row = rows.get(rr);
+      if (row) return row;
+      row = new Float64Array((last - first + 1) * 2);
+      const off = (rr & 1) ? sx * .5 : 0;
+      for (let cc = first; cc <= last; cc++) {
+        const i = (cc - first) * 2;
+        row[i] = cc * sx + off + (hash(rr * 13.1 + cc * 7.7) - .5) * sx * .22;
+        row[i+1] = (hash(rr * 5.3 - cc * 11.9) - .5) * sy * .18;
       }
+      rows.set(rr, row); return row;
     }
-    return SC.r <= 1;
+    return (x, y, w) => {
+      const ys = Math.asin(Math.max(-.999, Math.min(.999, y / w))) * w, row = Math.round(ys / sy);
+      let best = -Infinity; SC.r = 2;
+      for (let rr = row - 1; rr <= row + 1; rr++) {
+        const cy = rr * sy, col = Math.round((x - ((rr & 1) ? sx * .5 : 0)) / sx), cells = centres(rr);
+        for (let cc = col - 1; cc <= col + 1; cc++) {
+          const i = (cc - first) * 2, cx = cells[i], dx = x - cx, dy = ys - cy - cells[i + 1];
+          if (cx <= best || Math.abs(dx) >= R || Math.abs(dy) >= R) continue;
+          const d = Math.hypot(dx, dy);
+          if (d < R) { best = cx; SC.r = d / R; SC.id = rr * 997 + cc; SC.x = cx; SC.dx = dx / R; SC.y = Math.sin(Math.max(-1.5, Math.min(1.5, cy / w))) * w; }
+        }
+      }
+      return SC.r <= 1;
+    };
   }
   // Raw pattern fields, positive inside a patch: out[0] red (hi), out[1] black (sumi).
   function patternFor(kind, seed) {
@@ -126,10 +145,12 @@
     };
   }
   // Heavy per-pixel layers, cached per palette/seed/resolution; marks are composited on top cheaply.
-  const layerCache = new Map();
-  function fishLayers(palette, seed, ppu) {
+  // The live paint preview reuses its layers between brush strokes. Finished fish
+  // already have a cached canvas and do not need four more pixel buffers.
+  let previewLayers = null;
+  function fishLayers(palette, seed, ppu, retain = true) {
     const key = `${palette}:${seed}:${ppu}`;
-    if (layerCache.has(key)) return layerCache.get(key);
+    if (previewLayers && previewLayers.key === key) return previewLayers.layers;
     const pal = fishPalette({ palette }), kind = pal.kind, girth = girthOf(seed), pattern = patternFor(kind, seed), grain = valueNoise(seed + 7);
     const W = Math.round(BODY.width * ppu), H = Math.round(BODY.half * 2 * ppu), N = W * H;
     const albedo = new ImageData(W, H), shade = new Float32Array(N), spec = new Float32Array(N), fin = new ImageData(W, H);
@@ -140,16 +161,19 @@
     const metal = kind === 'ogon', dark = kind === 'karasu', red = kind === 'benigoi', dragon = pal.shape === 'dragon', medaka = pal.shape === 'medaka', guppy = pal.shape === 'guppy', fantail = pal.shape === 'fantail', patterned = ['kohaku', 'sanke', 'utsuri', 'tancho', 'comet'].includes(kind);
     const P = [0, 0], Q = [0, 0], T = [0, 0], ped = [0, 0];
     pattern(form.tailRoot, 0, 3, ped);
+    const scaleAt = scaleSampler(form.scales, pal.shape);
+    const widths = new Float64Array(W);
+    for (let px = 0; px < W; px++) widths[px] = halfWidth((px + .5) / ppu + BODY.left, girth, pal.shape);
     for (let py = 0; py < H; py++) {
       const y = (py + .5) / ppu - BODY.half;
       for (let px = 0; px < W; px++) {
-        const x = (px + .5) / ppu + BODY.left, i = py * W + px, j = i * 4, w = halfWidth(x, girth, pal.shape), ay = Math.abs(y);
+        const x = (px + .5) / ppu + BODY.left, i = py * W + px, j = i * 4, w = widths[px], ay = Math.abs(y);
         if (w > 0) {
           const cov = clamp01((w - ay) * ppu + .5);
           if (cov > 0) {
             const v = Math.max(-1, Math.min(1, y / w)), nz = Math.sqrt(Math.max(0, 1 - v * v)), g = .96 + .08 * fbm(grain, x * .35, y * .35, 2);
             // Scales cover the body from behind the gill covers to the tail stalk.
-            const scaleZone = (medaka || guppy ? 0 : 1) * smooth(form.gillX, form.gillX - 4, x) * smooth(34 - form.length, 38 - form.length, x) * smooth(.99, .86, Math.abs(v)), onScale = scaleZone > 0 && scaleAt(x, y, w, form.scales, pal.shape);
+            const scaleZone = (medaka || guppy ? 0 : 1) * smooth(form.gillX, form.gillX - 4, x) * smooth(34 - form.length, 38 - form.length, x) * smooth(.99, .86, Math.abs(v)), onScale = scaleZone > 0 && scaleAt(x, y, w);
             // Broad, soft variations in tone, so no colour is ever perfectly flat.
             const mottle = .94 + .12 * fbm(grain, x * .09 + 40, y * .14, 3);
             let c0, c1, c2, hi = 0, sumi = 0;
@@ -287,12 +311,11 @@
       }
     }
     const layers = { W, H, ppu, girth, albedo, shade, spec, fin, kind, pal };
-    if (layerCache.size > 90) layerCache.delete(layerCache.keys().next().value);
-    layerCache.set(key, layers);
+    if (retain) previewLayers = { key, layers };
     return layers;
   }
-  function fishSprite(f, ppu = 3.5, out) {
-    const L = fishLayers(f.palette, f.seed, ppu), { W, H } = L;
+  function fishSprite(f, ppu = 3.5, out, editing = false) {
+    const L = fishLayers(f.palette, f.seed, ppu, editing), { W, H } = L;
     const c = out && out.width === W && out.height === H ? out : canvas(W, H), ctx = c.getContext('2d', { willReadFrequently: true });
     ctx.clearRect(0, 0, W, H);
     let alb = L.albedo.data;

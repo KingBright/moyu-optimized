@@ -98,29 +98,18 @@ test('季节预热只上传一次纹理，反复切换不分配帧缓冲、不�
   assert.ok(calls.some(c=>c[0]==='deleteFramebuffer'),'释放旧尺寸缓冲');
 });
 
-test('阴雨雪切回晴天清空已有云影贴图，晴天不生成云影，多云可恢复',()=>{
-  const {r,calls}=renderer();r.resize(1280,720,1,'high');
-  const context={window:{PondCore:core}};
-  for(const file of ['art.js','scene.js'])vm.runInNewContext(fs.readFileSync(require.resolve(`../${file}`),'utf8'),context);
-  const env=(weather,night=false)=>Object.assign(context.window.PondScene.lookFor(weather,night),{sun:[-.45,.45,.77],shadowDir:[.7,.72],cloudWind:[20,-7],moonDisc:[0,0,1,0],causticCell:90});
-  for(const night of [false,true])for(const weather of ['cloudy','rain','snow']){
-    calls.length=0;r.render(0,1/60,env(weather,night));
-    const coverAt=calls.findIndex(c=>c[0]==='uniform1f'&&c[1]==='uCover'&&c[2]>0);
-    assert.ok(coverAt>=0,`${weather} 生成云影`);
-    const cloudTarget=calls.slice(0,coverAt).findLast(c=>c[0]==='bindFramebuffer')[2];
-    for(let frame=0;frame<2;frame++){
-      calls.length=0;r.render(frame+1,1/60,env('sunny',night));
-      const cloudAt=calls.findIndex(c=>c[0]==='bindFramebuffer'&&c[2]===cloudTarget);
-      assert.ok(cloudAt>=0,'使用同一云影缓冲');
-      const end=calls.findIndex((c,i)=>i>cloudAt&&c[0]==='bindFramebuffer');
-      const cloudPass=calls.slice(cloudAt+1,end);
-      assert.ok(cloudPass.some(c=>c[0]==='clearColor'&&c.slice(1).join(',')==='0,0,0,1'),'云影贴图清为全亮水面的零遮影值');
-      assert.ok(cloudPass.some(c=>c[0]==='clear'));
-      assert.ok(!cloudPass.some(c=>c[0]==='drawArrays'||c[0]==='drawElements'),'晴天直接清空，不运行云噪声生成');
-      assert.ok(!calls.some(c=>c[0]==='uniform1f'&&c[1]==='uCover'));
-    }
-    calls.length=0;r.render(3,1/60,env('cloudy',night));
-    assert.ok(calls.some(c=>c[0]==='uniform1f'&&c[1]==='uCover'&&c[2]>0),'切回多云恢复动态云影');
+test('晴天与全阴使用恒定云影，部分云量按需建图，切换后释放',()=>{
+  const {r,calls}=renderer();
+  const constants=calls.filter(c=>c[0]==='texImage2D'&&c[4]===1&&c[5]===1&&c[9]?.length===1);
+  assert.deepEqual(constants.map(c=>c[9][0]),[0,255]);
+  r.resize(1280,720,1,'high');
+  const env={sun:[-.45,.45,.77],shadowDir:[.7,.72],cloudWind:[20,-7],moonDisc:[0,0,1,0],causticCell:90};
+  for(const cover of [0,.56,.75,1,0,.56,0]){
+    calls.length=0;r.render(1,1/60,{...env,cloudCover:cover});
+    const generated=calls.some(c=>c[0]==='uniform1f'&&c[1]==='uCover');
+    assert.equal(generated,cover>0&&cover<1);
+    assert.equal(calls.filter(c=>c[0]==='createFramebuffer').length,cover===.56?1:0);
+    if(cover===1)assert.equal(calls.filter(c=>c[0]==='deleteFramebuffer').length,1);
   }
 });
 
@@ -276,11 +265,19 @@ test('手机与动态壁纸：换季只保留当前一季的底图纹理，切�
   assert.equal(calls.filter(c=>c[0]==='deleteTexture').length,0);
 });
 
-test('手机与动态壁纸不预上传四季底图，桌面仍按空闲预热；池塘画布的触摸不落到页面手势',()=>{
-  const app=fs.readFileSync(require.resolve('../app.js'),'utf8');
-  assert.match(app,/const lightBackdrops=wallpaperMode\|\|cornerMode\|\|matchMedia\('\(pointer: coarse\)'\)\.matches/);
-  assert.match(app,/function warmBackgrounds\(\)\{\s*if\(lightBackdrops\|\|panelMode\)return;/);
-  assert.match(app,/setBackground\(image,backgroundMask\(season,image\),lightBackdrops\)/);
+test('池塘画布的触摸不落到页面手势',()=>{
   const css=fs.readFileSync(require.resolve('../style.css'),'utf8');
   assert.match(css,/#world\{touch-action:none(;|\})/);
+});
+
+test('极省电缩小底图与遮罩，换季再切回高画质会恢复该季原图',()=>{
+  const {r,calls}=renderer('webgl2',{width:3840,height:2160});
+  const uploads=()=>calls.filter(c=>c[0]==='texImage2D'&&c.length===7).map(c=>[c[6].width,c[6].height]);
+  calls.length=0;r.resize(1920,1080,.5,'ultra');
+  assert.deepEqual(uploads(),[[1024,576],[512,288]]);
+  const bed={width:3840,height:2160},mask={width:1920,height:1080};
+  r.setBackground(bed,mask,true);calls.length=0;
+  r.resize(1920,1080,1,'high');
+  assert.deepEqual(uploads(),[[3840,2160],[1920,1080]]);
+  assert.equal(calls.find(c=>c[0]==='texImage2D'&&c.length===7&&c[6]===mask)[6],mask);
 });

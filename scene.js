@@ -105,12 +105,17 @@
       ctx.beginPath(); ctx.ellipse(x * kx, y * ky, rx * g * kx, ry * g * ky, rot, 0, TAU); ctx.fill();
     }
     if (image) {
-      const canopy = document.createElement('canvas');canopy.width=c.width;canopy.height=c.height;
+      const outline = CANOPIES[season] || CANOPIES.spring;
+      // Only the clipped canopy contributes pixels. Keep the same resampling
+      // transform and a one-pixel border for antialiasing.
+      const x = Math.max(0, Math.floor(Math.min(...outline.map(p=>p[0])) * c.width) - 1);
+      const bottom = Math.min(c.height, Math.ceil(Math.max(...outline.map(p=>p[1])) * c.height) + 1);
+      const canopy = document.createElement('canvas');canopy.width=c.width-x;canopy.height=bottom;
       const cc = canopy.getContext('2d', { willReadFrequently: true });
       let pixels;
       try {
-        cc.drawImage(image,0,0,c.width,c.height);
-        pixels=cc.getImageData(0,0,c.width,c.height);
+        cc.drawImage(image,-x,0,c.width,c.height);
+        pixels=cc.getImageData(0,0,canopy.width,canopy.height);
       } catch (error) {
         // A host that disallows image readback must not break season switching or stop prewarming.
         console.warn('Canopy pixels unavailable; preserving the shoreline mask',error);
@@ -122,9 +127,9 @@
         data[i]=255;data[i+1]=data[i+2]=0;data[i+3]=Math.round(alpha*255);
       }
       cc.putImageData(pixels,0,0);
-      ctx.save();path(CANOPIES[season]||CANOPIES.spring);ctx.clip();
+      ctx.save();path(outline);ctx.clip();
       // Red alone: branches do not touch the water, so no lotus wet line or contact shadow.
-      ctx.drawImage(canopy,0,0);ctx.restore();
+      ctx.drawImage(canopy,x,0);ctx.restore();
     }
     return c;
   }

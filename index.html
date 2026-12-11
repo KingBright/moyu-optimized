@@ -19,8 +19,6 @@
   <script src="art.js" defer></script>
   <script src="gl.js" defer></script>
   <script src="scene.js" defer></script>
-  <script>/* Same for the recordings: a panel has no sound of its own. */
-    if(!/[?&]mode=panel\b/.test(location.search))document.write('<script src="assets/audio-data.js" defer><\/script>');</script>
   <script src="audio.js" defer></script>
   <script>/* The panel window shows a panel only, so its artwork is skipped: it makes the first tap open sooner. */
     if(!/[?&]mode=panel\b/.test(location.search))document.write('<script src="assets/pond-data.js" defer><\/script>');
