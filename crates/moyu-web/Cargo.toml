@@ -1,0 +1,19 @@
+[package]
+name = "moyu-web"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+moyu-core = { path = "../moyu-core" }
+moyu-art = { path = "../moyu-art" }
+moyu-scene = { path = "../moyu-scene" }
+moyu-render = { path = "../moyu-render" }
+moyu-ui = { path = "../moyu-ui" }
+wgpu = { version = "24.0", features = ["webgpu", "webgl"] }
+wasm-bindgen.workspace = true
+wasm-bindgen-futures.workspace = true
+web-sys.workspace = true
+serde_json.workspace = true

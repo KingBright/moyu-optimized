@@ -1,0 +1,16 @@
+[package]
+name = "moyu-render"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+moyu-core = { path = "../moyu-core" }
+moyu-art = { path = "../moyu-art" }
+moyu-scene = { path = "../moyu-scene" }
+wgpu.workspace = true
+bytemuck.workspace = true
+image.workspace = true
+pollster.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

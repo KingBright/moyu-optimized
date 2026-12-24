@@ -1,0 +1,10 @@
+[package]
+name = "moyu-scene"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+moyu-core = { path = "../moyu-core" }
+moyu-art = { path = "../moyu-art" }
+serde.workspace = true
+serde_json.workspace = true

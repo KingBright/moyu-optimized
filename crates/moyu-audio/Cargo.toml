@@ -1,0 +1,10 @@
+[package]
+name = "moyu-audio"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+moyu-core = { path = "../moyu-core" }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+cpal.workspace = true
